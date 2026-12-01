@@ -1,6 +1,6 @@
 # ADR 0013: Architecture is declarative policy over package identities; Lean Go and goraph-native are separate profiles
 
-- Status: Proposed. The rule set is decided; how a `goraph init` workspace reconciles Lean Go's own architecture test is open (see the last section).
+- Status: Accepted (2026-12-01; the `goraph init` question was decided by the owner, see the last section)
 - Date: 2026-12-01
 
 ## Context
@@ -25,10 +25,12 @@ Proposal v3 §5 and §6 ask for layers declared in policy, matched to packages, 
 - `internal/verify`'s import allowlist becomes the `goraph-native` profile, and its hardcoded names go.
 - Lean Go's architecture test and `goraph arch check --profile lean-go` must agree on Lean Go; the vertical slice tests that.
 
-## Open: `goraph init` workspaces
+## Decided: `goraph init` workspaces
 
 A `goraph init` workspace is the Lean Go template (server, ui, external, pkg) plus goraph-native domains. Lean Go's `architecture_test.go` rejects goraph-native domains at `:93-95` and `:103-104`, and LEANGO.md documents more conflicts (no forwarding sub-packages, all SQL in `internal/external/db`, concrete dependencies). Options:
 
 1. `init` replaces Lean Go's architecture test with `.goraph/architecture.yaml` extending `lean-go` for the template packages and `goraph-native` for domains, and `just check` runs `goraph arch check`.
 2. Lean Go's test learns about goraph-native domains (a change in Lean Go).
 3. Goraph generates flat domains that follow Lean Go's file roles instead of sub-packages (a change to the compiler design).
+
+The owner chose option 2 on 2026-12-01: Lean Go's architecture test learns about goraph-native domains. Lean Go stays the single source of its own rules, and a `goraph init` workspace passes its own `go test` without Goraph installed. The change is made in Lean Go, coordinated with the session that owns its `feat/workflow-foundation` branch, and the `lean-go` profile here follows it.

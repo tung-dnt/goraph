@@ -1,0 +1,15 @@
+id: ARC-021
+name: forbidden-leaf-construct
+category: architecture
+severity: error
+status: implemented
+detector: {engine: goraph-graph, analyzer: leaf-construct}
+execution: {tiers: [commit, ci]}
+remediation: {strategy: agent, guidance: "Remove init functions and //go:linkname from leaf packages."}
+limitations: []
+exceptions: {allowed: true, approval_required: true, expiration_required: true}
+fixtures:
+  positive: testdata/reject/leaf-init
+  negative: examples/hrm
+  boundary: testdata/reject/leaf-linkname
+  false_positive: testdata/reject/init-method

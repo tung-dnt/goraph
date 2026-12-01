@@ -1,0 +1,16 @@
+id: GRF-009
+name: generated-drift
+category: graph
+severity: error
+status: implemented
+detector: {engine: goraph-graph, analyzer: generated-unchanged}
+execution: {tiers: [commit, ci]}
+remediation: {strategy: agent, guidance: "Run goraph generate; never edit compiler-owned files."}
+limitations:
+  - Compares with the in-memory generation plan, so the Go toolchain version is part of the lock.
+exceptions: {allowed: false}
+fixtures:
+  positive: testdata/reject/protected-edit
+  negative: examples/hrm
+  boundary: testdata/reject/protected-missing
+  false_positive: testdata/reject/wrong-arithmetic

@@ -1,0 +1,16 @@
+id: ARC-002
+name: forbidden-import
+category: architecture
+severity: error
+status: implemented
+detector: {engine: goraph-graph, analyzer: import-allowlist}
+execution: {tiers: [commit, ci]}
+remediation: {strategy: agent, guidance: "Remove the import; a leaf receives what it needs as input."}
+limitations:
+  - The allowlist is the goraph-native profile, hardcoded until architecture policy lands (V2).
+exceptions: {allowed: true, approval_required: true, expiration_required: true}
+fixtures:
+  positive: testdata/reject/forbidden-import
+  negative: examples/hrm
+  boundary: testdata/reject/layer-import
+  false_positive: testdata/reject/allowed-stdlib-import

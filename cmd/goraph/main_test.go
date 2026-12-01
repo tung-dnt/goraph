@@ -2,16 +2,20 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
-	"github.com/tung-dnt/goraph/internal/obligation"
+	"github.com/tung-dnt/goraph/internal/diag"
+	"github.com/tung-dnt/goraph/internal/rules"
+	"github.com/tung-dnt/goraph/internal/schematest"
 )
 
 const example = "../../examples/hrm"
@@ -69,9 +73,78 @@ func tree(t *testing.T, root string) map[string]string {
 	return files
 }
 
+// jsonReport runs "report --format json" on dir, requires the output to follow schemas/diagnostic.schema.json,
+// and returns the exit code and the decoded report.
+func jsonReport(t *testing.T, dir string) (int, diag.Report) {
+	t.Helper()
+	var out bytes.Buffer
+	code := run([]string{"-C", dir, "report", "--format", "json"}, &out, &out)
+	var doc any
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatalf("report output: %v\n%s", err, out.String())
+	}
+	if err := schematest.Validate(t, "diagnostic.schema.json", doc); err != nil {
+		t.Fatalf("report output breaks the diagnostic schema: %v\n%s", err, out.String())
+	}
+	var rep diag.Report
+	if err := json.Unmarshal(out.Bytes(), &rep); err != nil {
+		t.Fatal(err)
+	}
+	return code, rep
+}
+
 func TestExampleConforms(t *testing.T) {
 	if code, out := goraph(t, "-C", example, "report"); code != 0 {
 		t.Fatalf("report on examples/hrm: exit %d\n%s", code, out)
+	}
+	code, rep := jsonReport(t, example)
+	if code != 0 {
+		t.Fatalf("report --format json on examples/hrm: exit %d", code)
+	}
+	reg, err := rules.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	known := map[string]bool{}
+	for _, r := range reg.Rules {
+		known[r.ID] = true
+	}
+	passed := map[string]bool{}
+	for _, d := range rep.Diagnostics {
+		if d.Status != diag.Pass {
+			t.Errorf("%s %s: %s", d.Status, d.RuleID, d.Message)
+		}
+		if !known[d.RuleID] {
+			t.Errorf("rule %s is not in the registry", d.RuleID)
+		}
+		passed[d.RuleID] = true
+	}
+	// Every conformance rule runs on the example and says so.
+	for _, id := range []string{"ARC-002", "ARC-020", "ARC-021", "ARC-022", "CON-002", "CON-008", "GRF-002", "GRF-003", "GRF-007", "GRF-009"} {
+		if !passed[id] {
+			t.Errorf("report has no PASS for %s", id)
+		}
+	}
+}
+
+// A leaf that breaks one rule twice gets two diagnostics: identical findings of one file must not merge.
+func TestRepeatedEvidenceStaysDistinct(t *testing.T) {
+	dir := fullCopy(t)
+	leaf := "package commands\n\nimport \"example.com/hrm/internal/hrm/domain\"\n\n" +
+		"// DeductBalance implements hrm.leave.deduct-balance.\n" +
+		"func DeductBalance(in domain.DeductInput) (domain.LeaveBalance, error) {\n\tgo func() {}()\n\tgo func() {}()\n\treturn in.Balance, nil\n}\n"
+	if err := os.WriteFile(filepath.Join(dir, "internal/hrm/commands/deduct_balance.go"), []byte(leaf), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, rep := jsonReport(t, dir)
+	var lines []int
+	for _, d := range rep.Diagnostics {
+		if d.RuleID == "CON-002" && d.Status == diag.Fail {
+			lines = append(lines, d.Location.Line)
+		}
+	}
+	if !slices.Equal(lines, []int{7, 8}) {
+		t.Fatalf("CON-002 findings at lines %v, want [7 8]", lines)
 	}
 }
 
@@ -110,8 +183,10 @@ func TestGenerateKeepsImplementedLeaf(t *testing.T) {
 }
 
 // TestRejectionSuite applies each testdata/reject/<case> overlay to a copy of examples/hrm.
-// expect lines: "delete <path>", "fail <obligation>", "advisory <obligation>", "build",
-// "test <TestName>", or "validate <message>". The failing obligations must be exactly the expected ones.
+// expect lines: "delete <path>", "fail <rule> <symbol-or-file>", "warn <rule> <symbol-or-file>", "pass", "build",
+// "test <TestName>", or "validate <message>". A diagnostic is named by its rule and its symbol, or its file when it
+// has no symbol. The diagnostics that are not PASS must be exactly the named ones: "fail" for rules whose severity
+// is error, "warn" for the others. "pass" says there are none.
 func TestRejectionSuite(t *testing.T) {
 	cases, err := os.ReadDir("../../testdata/reject")
 	if err != nil {
@@ -131,8 +206,8 @@ func TestRejectionSuite(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			wantFail, wantAdvisory := map[string]bool{}, map[string]bool{}
-			var build bool
+			wantFail, wantWarn := map[string]bool{}, map[string]bool{}
+			var pass, build bool
 			var test, validate string
 			for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
 				verb, arg, _ := strings.Cut(line, " ")
@@ -143,8 +218,10 @@ func TestRejectionSuite(t *testing.T) {
 					}
 				case "fail":
 					wantFail[arg] = true
-				case "advisory":
-					wantAdvisory[arg] = true
+				case "warn":
+					wantWarn[arg] = true
+				case "pass":
+					pass = true
 				case "build":
 					build = true
 				case "test":
@@ -155,6 +232,9 @@ func TestRejectionSuite(t *testing.T) {
 					t.Fatalf("bad expect line %q", line)
 				}
 			}
+			if validate == "" && pass != (len(wantFail)+len(wantWarn) == 0) {
+				t.Fatal("expect needs either pass or fail and warn lines")
+			}
 
 			if validate != "" {
 				if code, out := goraph(t, "-C", dir, "validate"); code != 1 || !strings.Contains(out, validate) {
@@ -163,24 +243,21 @@ func TestRejectionSuite(t *testing.T) {
 				return
 			}
 
-			var out bytes.Buffer
-			code := run([]string{"-C", dir, "report", "--format", "json"}, &out, &out)
-			var obs []obligation.Obligation
-			if err := json.Unmarshal(out.Bytes(), &obs); err != nil {
-				t.Fatalf("report output: %v\n%s", err, out.String())
-			}
-			gotFail, gotAdvisory := map[string]bool{}, map[string]bool{}
-			for _, o := range obs {
-				if o.Status != obligation.Pass {
-					if o.Severity == obligation.Required {
-						gotFail[o.ID] = true
-					} else {
-						gotAdvisory[o.ID] = true
-					}
+			code, rep := jsonReport(t, dir)
+			gotFail, gotWarn := map[string]bool{}, map[string]bool{}
+			for _, d := range rep.Diagnostics {
+				if d.Status == diag.Pass {
+					continue
+				}
+				key := d.RuleID + " " + cmp.Or(d.Location.Symbol, d.Location.File)
+				if d.Severity == diag.SevError {
+					gotFail[key] = true
+				} else {
+					gotWarn[key] = true
 				}
 			}
-			if !maps.Equal(gotFail, wantFail) || !maps.Equal(gotAdvisory, wantAdvisory) {
-				t.Fatalf("failing obligations %v, advisories %v; want %v, %v", gotFail, gotAdvisory, wantFail, wantAdvisory)
+			if !maps.Equal(gotFail, wantFail) || !maps.Equal(gotWarn, wantWarn) {
+				t.Fatalf("failing diagnostics %v, warnings %v; want %v, %v", gotFail, gotWarn, wantFail, wantWarn)
 			}
 			if wantCode := map[bool]int{true: 1, false: 0}[len(wantFail) > 0]; code != wantCode {
 				t.Fatalf("report exit %d, want %d", code, wantCode)

@@ -31,18 +31,18 @@ Out of scope for M0: PostgreSQL, sqlc, HTTP adapters, transactions, the outbox, 
 
 ### Rejection suite
 
-Each case is an overlay in `testdata/reject/<case>/`, applied to a copy of `examples/hrm`. The suite asserts that the named obligation fails and that no other required obligation changes status.
+Each case is an overlay in `testdata/reject/<case>/`, applied to a copy of `examples/hrm`. The suite asserts that exactly the named rule fails for the named node and that no other required diagnostic changes status. V1 of the [validation plan](../validation/plan.md) renamed the checks to registry rule IDs and added boundary and false-positive cases for every rule; `testdata/reject/*/expect` is the full list.
 
 | Case | Change | Expected failure |
 |---|---|---|
-| `placeholder-left` | The leaf still has the TODO comment and panic. | `leaf.implemented/hrm.leave.deduct-balance` |
-| `signature-mismatch` | The leaf returns `int` instead of `domain.LeaveBalance`. | `leaf.signature/hrm.leave.deduct-balance`, and `go build` fails |
-| `forbidden-import` | The leaf imports `net/http`. | `imports.allowed/hrm.leave.deduct-balance` |
-| `layer-import` | The leaf imports `operations`. | `imports.allowed/hrm.leave.deduct-balance` |
-| `undeclared-export` | The leaf package exports a function that the IR does not declare. | `leaf.declared/commands` |
-| `package-state` | The leaf package declares a package-level variable. | `leaf.pure/hrm.leave.deduct-balance` |
-| `protected-edit` | Somebody deletes the balance check from `operations/approve.go`. | `generated.unchanged/hrm.leave.approve` |
-| `protected-extra-file` | Somebody adds an untracked file to `operations/`. | `generated.no-extra-files/operations` |
+| `placeholder-left` | The leaf still has the TODO comment and panic. | `GRF-002 hrm.leave.deduct-balance` |
+| `signature-mismatch` | The leaf returns `int` instead of `domain.LeaveBalance`. | `GRF-003 hrm.leave.deduct-balance`, and `go build` fails |
+| `forbidden-import` | The leaf imports `net/http`. | `ARC-002 hrm.leave.deduct-balance` |
+| `layer-import` | The leaf imports `operations`. | `ARC-002 hrm.leave.deduct-balance` |
+| `undeclared-export` | The leaf package exports a function that the IR does not declare. | `ARC-020 internal/hrm/commands`, and the advisory `ARC-022` for the orphaned file |
+| `package-state` | The leaf package declares a package-level variable. | `CON-008 hrm.leave.deduct-balance` |
+| `protected-edit` | Somebody deletes the balance check from `operations/approve.go`. | `GRF-009 hrm.leave.approve` |
+| `protected-extra-file` | Somebody adds an untracked file to `operations/`. | `GRF-009 internal/hrm/operations` |
 | `wrong-arithmetic` | The leaf adds the days instead of subtracting them. | The acceptance test `TestApprove_ValidApproval` fails |
 | `invalid-spec` | The operation's condition refers to an unknown field. | `goraph validate` reports the field and its line |
 

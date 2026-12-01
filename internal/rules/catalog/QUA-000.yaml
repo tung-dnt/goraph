@@ -1,0 +1,17 @@
+id: QUA-000
+name: lint-finding
+category: quality
+severity: error
+status: implemented
+detector: {engine: golangci-lint, analyzer: "*"}
+execution: {tiers: [commit, ci]}
+remediation: {strategy: agent, guidance: Fix the finding the repository's own golangci-lint configuration reports.}
+limitations:
+  - Covers only linters the repository enables; Goraph never edits the golangci-lint configuration.
+  - A finding from a linter that a more specific rule maps is reported under that rule instead.
+exceptions: {allowed: true, approval_required: true, expiration_required: true}
+fixtures:
+  positive: testdata/guard/module/qua000/positive.go
+  negative: testdata/guard/module/qua000/negative.go
+  boundary: testdata/guard/module/qua000/boundary.go
+  false_positive: testdata/guard/module/qua000/false_positive.go

@@ -3,6 +3,7 @@ package workspace
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"io/fs"
 	"os"
@@ -10,9 +11,10 @@ import (
 	"slices"
 
 	"github.com/tung-dnt/goraph/internal/compile"
+	"github.com/tung-dnt/goraph/internal/diag"
 	"github.com/tung-dnt/goraph/internal/gen"
 	"github.com/tung-dnt/goraph/internal/ir"
-	"github.com/tung-dnt/goraph/internal/obligation"
+	"github.com/tung-dnt/goraph/internal/rules"
 	"github.com/tung-dnt/goraph/internal/spec"
 )
 
@@ -51,55 +53,94 @@ func Write(root string, plan *gen.Plan) error {
 	return nil
 }
 
-// Check compares compiler-owned files with disk, without writing.
+// Check compares compiler-owned files with disk (GRF-009), without writing. A graph node, or a shared file,
+// gets one PASS when every file of it matches, and a FAIL per file that does not. A protected directory gets
+// one PASS when it holds only planned files, and a FAIL per extra file. The order is unspecified; sort the report.
 // It reads the disk, not git, so an untracked file in a protected directory fails.
-func Check(root string, plan *gen.Plan) ([]obligation.Obligation, error) {
-	byNode := map[string][]obligation.Evidence{}
-	var nodes []string
+func Check(root string, plan *gen.Plan) ([]diag.Diagnostic, error) {
+	reg, err := rules.Load()
+	if err != nil {
+		return nil, err
+	}
+	rule := reg.Get("GRF-009")
+	var out []diag.Diagnostic
+	add := func(status diag.Status, file string, line int, symbol, msg string) {
+		text := msg
+		if status == diag.Pass {
+			text = "PASS"
+		}
+		d := diag.Diagnostic{
+			RuleID:      rule.ID,
+			Severity:    rule.Severity,
+			Status:      status,
+			Message:     msg,
+			Location:    &diag.Location{File: file, Line: line, Symbol: symbol},
+			Capability:  rule.Capability,
+			Evidence:    &diag.Evidence{Detector: "goraph/" + rule.Detector.Analyzer},
+			Fingerprint: diag.Fingerprint(rule.ID, file, symbol, text),
+		}
+		if rule.Remediation != nil {
+			d.Remediation = &diag.Remediation{Strategy: rule.Remediation.Strategy, Instruction: rule.Remediation.Guidance}
+		}
+		out = append(out, d)
+	}
+
+	type node struct {
+		file, symbol string // where the PASS points (the Go file if the node has one), and the graph node (empty for a shared file)
+		failed       bool
+	}
+	nodes := map[string]*node{}
 	planned := map[string]bool{}
 	for _, f := range plan.Files {
 		planned[f.Path] = true
 		if f.Owner != gen.Compiler {
 			continue
 		}
-		node := string(f.Node)
-		if node == "" {
-			node = f.Path
+		key := cmp.Or(string(f.Node), f.Path)
+		n := nodes[key]
+		if n == nil {
+			n = &node{symbol: string(f.Node)}
+			nodes[key] = n
 		}
-		if _, seen := byNode[node]; !seen {
-			nodes = append(nodes, node)
-			byNode[node] = nil
+		if n.file == "" || filepath.Ext(f.Path) == ".go" {
+			n.file = f.Path
 		}
 		disk, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(f.Path)))
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
-			byNode[node] = append(byNode[node], obligation.Evidence{Path: f.Path, Message: "missing; run goraph generate"})
+			n.failed = true
+			add(diag.Fail, f.Path, 0, n.symbol, "missing; run goraph generate")
 		case err != nil:
 			return nil, err
 		case !bytes.Equal(disk, f.Data):
-			byNode[node] = append(byNode[node], obligation.Evidence{Path: f.Path, Line: firstDiff(disk, f.Data), Message: "differs from the generated file"})
+			n.failed = true
+			add(diag.Fail, f.Path, firstDiff(disk, f.Data), n.symbol, "differs from the generated file")
 		}
 	}
-	var out []obligation.Obligation
 	for _, n := range nodes {
-		out = append(out, obligation.New("generated.unchanged", n, byNode[n]))
+		if !n.failed {
+			add(diag.Pass, n.file, 0, n.symbol, "unchanged from the generation plan")
+		}
 	}
 
-	for _, dir := range plan.ProtectedDirs() {
+	protected := plan.ProtectedDirs()
+	for _, dir := range protected {
 		entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(dir)))
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, err
 		}
-		var extra []obligation.Evidence
+		clean := true
 		for _, e := range entries {
 			p := dir + "/" + e.Name()
-			if !planned[p] && (!e.IsDir() || !slices.Contains(plan.ProtectedDirs(), p)) {
-				extra = append(extra, obligation.Evidence{Path: p, Message: "not in the generation plan"})
+			if !planned[p] && (!e.IsDir() || !slices.Contains(protected, p)) {
+				clean = false
+				add(diag.Fail, p, 0, dir, "not in the generation plan")
 			}
 		}
-		out = append(out, obligation.New("generated.no-extra-files", dir, extra))
+		if clean {
+			add(diag.Pass, dir, 0, dir, "holds only planned files")
+		}
 	}
-	obligation.Sort(out)
 	return out, nil
 }
 

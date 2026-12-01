@@ -1,0 +1,17 @@
+id: CON-002
+name: unmanaged-goroutine
+category: concurrency
+severity: error
+status: implemented
+detector: {engine: goraph-graph, analyzer: leaf-goroutine}
+capability: concurrency.spawn
+execution: {tiers: [commit, ci]}
+remediation: {strategy: agent, guidance: "Leaves are synchronous; move concurrency to an approved lifecycle-managed mechanism."}
+limitations:
+  - Checks leaf packages only until capability policy lands (V3).
+exceptions: {allowed: true, approval_required: true, expiration_required: true}
+fixtures:
+  positive: testdata/reject/leaf-goroutine
+  negative: examples/hrm
+  boundary: testdata/reject/goroutine-in-test
+  false_positive: testdata/reject/go-in-string

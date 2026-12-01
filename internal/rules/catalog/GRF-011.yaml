@@ -1,0 +1,15 @@
+id: GRF-011
+name: invalid-reference
+category: graph
+severity: error
+status: implemented
+detector: {engine: goraph-graph, analyzer: spec-validate}
+execution: {tiers: [commit, ci]}
+remediation: {strategy: agent, guidance: "Fix the spec at the reported line."}
+limitations: []
+exceptions: {allowed: false}
+fixtures:
+  positive: testdata/reject/invalid-spec
+  negative: examples/hrm
+  boundary: cmd/goraph/main_test.go:TestValidateReportsSpecErrors/merge
+  false_positive: cmd/goraph/main_test.go:TestValidateReportsSpecErrors/key-of-other-kind

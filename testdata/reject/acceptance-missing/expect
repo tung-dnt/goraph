@@ -1,2 +1,2 @@
 delete specs/features/leave-management/acceptance/approve_test.go
-fail acceptance.present/hrm.leave-management
+fail GRF-007 hrm.leave-management

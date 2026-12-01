@@ -1,0 +1,2 @@
+delete specs/features/leave-management/acceptance/approve_test.go
+fail GRF-007 hrm.leave-management

@@ -1,3 +1,3 @@
 delete internal/hrm/domain/domain.go
-fail generated.unchanged/internal/hrm/domain/domain.go
+fail GRF-009 internal/hrm/domain/domain.go
 build

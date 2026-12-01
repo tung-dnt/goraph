@@ -8,9 +8,9 @@ import (
 	"os"
 
 	"github.com/tung-dnt/goraph/internal/compile"
+	"github.com/tung-dnt/goraph/internal/diag"
 	"github.com/tung-dnt/goraph/internal/gen"
 	"github.com/tung-dnt/goraph/internal/ir"
-	"github.com/tung-dnt/goraph/internal/obligation"
 	"github.com/tung-dnt/goraph/internal/spec"
 	"github.com/tung-dnt/goraph/internal/verify"
 	"github.com/tung-dnt/goraph/internal/workspace"
@@ -26,23 +26,24 @@ commands:
   generate --check               compare the generation plan with disk, without writing
   verify-implementation          check leaf signatures, placeholders, and exported names
   verify-conformance             check imports, leaf purity, and acceptance files
-  report [--format markdown|json]  run every check and print all obligations
+  report [--format markdown|json]  run every check and print all diagnostics
+  guard check [--format terminal|json]  run the guardrails on the Go module, changing nothing
 
-Every command except generate exits 1 when a required obligation is not PASS.
+Every command except generate exits 1 when a required diagnostic is not PASS.
 `
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-type check func(root string, p *ir.Program, plan *gen.Plan) ([]obligation.Obligation, error)
+type check func(root string, p *ir.Program, plan *gen.Plan) ([]diag.Diagnostic, error)
 
 var (
-	generated check = func(root string, _ *ir.Program, plan *gen.Plan) ([]obligation.Obligation, error) {
+	generated check = func(root string, _ *ir.Program, plan *gen.Plan) ([]diag.Diagnostic, error) {
 		return workspace.Check(root, plan)
 	}
 	implementation check = verify.Implementation
-	conformance    check = func(root string, p *ir.Program, _ *gen.Plan) ([]obligation.Obligation, error) {
+	conformance    check = func(root string, p *ir.Program, _ *gen.Plan) ([]diag.Diagnostic, error) {
 		return verify.Conformance(root, p)
 	}
 )
@@ -62,6 +63,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	cmd := fl.Arg(0)
 	if cmd == "init" {
 		return initWorkspace(fl.Args()[1:], stderr)
+	}
+	if cmd == "guard" {
+		return guardCmd(*dir, fl.Args()[1:], stdout, stderr)
 	}
 	sub := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	sub.SetOutput(stderr)
@@ -88,7 +92,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	var checks []check
-	write := obligation.WriteText
+	write := diag.WriteTerminal
 	switch {
 	case cmd == "generate" && !*checkOnly:
 	case cmd == "generate":
@@ -99,9 +103,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		checks = []check{conformance}
 	case cmd == "report" && (*format == "markdown" || *format == "json"):
 		checks = []check{generated, implementation, conformance}
-		write = obligation.WriteMarkdown
+		write = diag.WriteMarkdown
 		if *format == "json" {
-			write = obligation.WriteJSON
+			write = diag.WriteJSON
 		}
 	default:
 		fl.Usage()
@@ -118,20 +122,19 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 	}
-	var all []obligation.Obligation
+	report := diag.NewReport(gen.Version)
 	for _, c := range checks {
-		obs, err := c(*dir, p, plan)
+		ds, err := c(*dir, p, plan)
 		if err != nil {
 			return fail(err)
 		}
-		all = append(all, obs...)
+		for _, d := range ds {
+			report.Add(d)
+		}
 	}
-	obligation.Sort(all)
-	if err := write(stdout, all); err != nil {
+	report.Sort()
+	if err := write(stdout, report); err != nil {
 		return fail(err)
 	}
-	if obligation.Blocking(all) {
-		return 1
-	}
-	return 0
+	return report.ExitCode()
 }

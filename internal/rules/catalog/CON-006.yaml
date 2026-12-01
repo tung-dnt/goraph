@@ -1,0 +1,17 @@
+id: CON-006
+name: copied-lock
+category: concurrency
+severity: error
+status: implemented
+detector: {engine: golangci-lint, analyzer: govet/copylocks}
+capability: concurrency.lock
+execution: {tiers: [commit, ci]}
+remediation: {strategy: agent, guidance: Pass the value that holds the lock by pointer.}
+limitations:
+  - Requires govet enabled in the repository's golangci-lint configuration (copylocks is a default vet pass).
+exceptions: {allowed: false}
+fixtures:
+  positive: testdata/guard/module/con006/positive.go
+  negative: testdata/guard/module/con006/negative.go
+  boundary: testdata/guard/module/con006/boundary.go
+  false_positive: testdata/guard/module/con006/false_positive.go

@@ -1,0 +1,15 @@
+id: ARC-020
+name: source-ownership
+category: architecture
+severity: error
+status: implemented
+detector: {engine: goraph-graph, analyzer: leaf-declared}
+execution: {tiers: [commit, ci]}
+remediation: {strategy: agent, guidance: "Unexport the name or declare a leaf for it in the spec."}
+limitations: []
+exceptions: {allowed: true, approval_required: true, expiration_required: true}
+fixtures:
+  positive: testdata/reject/undeclared-export
+  negative: examples/hrm
+  boundary: testdata/reject/unexported-helper
+  false_positive: testdata/reject/exported-in-test

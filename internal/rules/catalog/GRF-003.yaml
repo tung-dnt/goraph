@@ -1,0 +1,16 @@
+id: GRF-003
+name: signature
+category: graph
+severity: error
+status: implemented
+detector: {engine: goraph-graph, analyzer: leaf-signature}
+execution: {tiers: [commit, ci]}
+remediation: {strategy: agent, guidance: "Restore the signature the IR declares, or change the spec and regenerate."}
+limitations:
+  - Reads syntax only; a leaf that imports the domain package under another name is reported, and the Go build of leaves_contract.go is the type-level check.
+exceptions: {allowed: true, approval_required: true, expiration_required: true}
+fixtures:
+  positive: testdata/reject/signature-mismatch
+  negative: examples/hrm
+  boundary: testdata/reject/signature-named-results
+  false_positive: testdata/reject/signature-param-renamed

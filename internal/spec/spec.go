@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"go.yaml.in/yaml/v4"
+
+	"github.com/tung-dnt/goraph/internal/yamlx"
 )
 
 // Pos is a source position, relative to the workspace root.
@@ -160,8 +162,6 @@ func (s Step) At(key string) Pos {
 	return s.Pos
 }
 
-var opts = []yaml.Option{yaml.WithKnownFields(), yaml.WithUniqueKeys()}
-
 // Load reads goraph.yaml and every spec under root/specs.
 func Load(root string) (*Workspace, error) {
 	var errs List
@@ -230,7 +230,7 @@ func decodeFile(root, rel string, out any, errs *List) Pos {
 		errs.Add(pos, "%v", err)
 		return pos
 	}
-	if err := yaml.Load(data, out, opts...); err != nil {
+	if err := yamlx.Load(data, out); err != nil {
 		addYAMLError(errs, rel, err)
 	}
 	return pos
@@ -238,7 +238,7 @@ func decodeFile(root, rel string, out any, errs *List) Pos {
 
 func decodeNode(rel string, n *yaml.Node, out any, errs *List) Pos {
 	pos := Pos{File: rel, Line: n.Line, Col: n.Column}
-	if err := n.Load(out, opts...); err != nil {
+	if err := n.Load(out, yamlx.Options...); err != nil {
 		addYAMLError(errs, rel, err)
 	}
 	return pos
@@ -258,18 +258,7 @@ func valuePositions(rel string, n *yaml.Node) map[string]Pos {
 
 // addYAMLError keeps the line that the yaml package reports in its message.
 func addYAMLError(errs *List, rel string, err error) {
-	for _, line := range strings.Split(err.Error(), "\n") {
-		line = strings.TrimSpace(strings.TrimPrefix(line, "yaml:"))
-		line = strings.TrimSpace(strings.TrimPrefix(line, "construct errors:"))
-		if line == "" || strings.HasPrefix(line, "unmarshal errors") {
-			continue
-		}
-		var n int
-		if _, scanErr := fmt.Sscanf(line, "line %d:", &n); scanErr == nil {
-			_, msg, _ := strings.Cut(line, ":")
-			errs.Add(Pos{File: rel, Line: n, Col: 1}, "%s", strings.TrimSpace(msg))
-			continue
-		}
-		errs.Add(Pos{File: rel, Line: 1, Col: 1}, "%s", line)
+	for _, e := range yamlx.Lines(err) {
+		errs.Add(Pos{File: rel, Line: e.Line, Col: 1}, "%s", e.Msg)
 	}
 }

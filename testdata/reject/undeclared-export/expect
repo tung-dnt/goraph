@@ -1,2 +1,2 @@
-fail leaf.declared/commands
-advisory leaf.orphan/internal/hrm/commands/helper.go
+fail ARC-020 internal/hrm/commands
+warn ARC-022 internal/hrm/commands/helper.go

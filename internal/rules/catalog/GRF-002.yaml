@@ -1,0 +1,16 @@
+id: GRF-002
+name: placeholder
+category: graph
+severity: error
+status: implemented
+detector: {engine: goraph-graph, analyzer: leaf-placeholder}
+execution: {tiers: [commit, ci]}
+remediation: {strategy: agent, guidance: "Implement the leaf; acceptance tests decide whether it is right."}
+limitations:
+  - Removing the marker is not proof of an implementation; acceptance tests are.
+exceptions: {allowed: true, approval_required: true, expiration_required: true}
+fixtures:
+  positive: testdata/reject/placeholder-left
+  negative: examples/hrm
+  boundary: testdata/reject/placeholder-panic-only
+  false_positive: testdata/reject/unrelated-todo

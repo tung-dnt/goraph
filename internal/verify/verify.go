@@ -2,6 +2,9 @@
 //
 // It reads syntax only, so it reports on code that does not build. The compiler-owned
 // operations/leaves_contract.go makes the Go build itself fail when a leaf signature drifts.
+//
+// Every check reports diagnostics of the rule registry: one PASS per rule and graph node when nothing
+// fails, and one FAIL per piece of failing evidence. The order is unspecified; sort the report.
 package verify
 
 import (
@@ -17,9 +20,10 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/tung-dnt/goraph/internal/diag"
 	"github.com/tung-dnt/goraph/internal/gen"
 	"github.com/tung-dnt/goraph/internal/ir"
-	"github.com/tung-dnt/goraph/internal/obligation"
+	"github.com/tung-dnt/goraph/internal/rules"
 )
 
 // leafStd is the standard library a leaf may import.
@@ -73,17 +77,78 @@ func leafPkg(k ir.LeafKind) string {
 func (l layout) leafPath(leaf ir.Leaf) string {
 	return l.dir(leafPkg(leaf.Kind)) + "/" + leaf.ID.FileName()
 }
-func ev(s source, p token.Pos, msg string) obligation.Evidence {
-	return obligation.Evidence{Path: s.path, Line: s.line(p), Message: msg}
+
+// evidence is one piece of failing source.
+type evidence struct {
+	rule string // set only by impurities, whose findings belong to three rules
+	path string
+	line int
+	msg  string
 }
 
-// Implementation checks every leaf: signature, placeholder markers, exported names, orphans.
-func Implementation(root string, p *ir.Program, plan *gen.Plan) ([]obligation.Obligation, error) {
+func ev(s source, p token.Pos, msg string) evidence {
+	return evidence{path: s.path, line: s.line(p), msg: msg}
+}
+
+// verdicts collects the diagnostics of one check.
+type verdicts struct {
+	reg *rules.Registry
+	out []diag.Diagnostic
+}
+
+// check records one rule at one graph node (symbol): a PASS pointing at file when fails is empty,
+// else one FAIL per piece of evidence. The fingerprint of a FAIL covers its message, so a finding survives
+// line moves; a repeat of one message in one file counts up, so each piece of evidence stays its own finding.
+// The PASS of a node has one fingerprint per rule.
+func (v *verdicts) check(rule, symbol, file, ok string, fails []evidence) {
+	if len(fails) == 0 {
+		v.add(rule, diag.Pass, diag.Location{File: file, Symbol: symbol}, ok, "PASS")
+		return
+	}
+	seen := map[[2]string]int{}
+	for _, f := range fails {
+		k := [2]string{f.path, f.msg}
+		seen[k]++
+		text := f.msg
+		if seen[k] > 1 {
+			text += " #" + strconv.Itoa(seen[k])
+		}
+		v.add(rule, diag.Fail, diag.Location{File: f.path, Line: f.line, Symbol: symbol}, f.msg, text)
+	}
+}
+
+// add builds a diagnostic of rule with the registry's severity, capability, and remediation.
+// fingerprintText is the finding's text: a message for a FAIL, "PASS" for a PASS.
+func (v *verdicts) add(id string, status diag.Status, loc diag.Location, msg, fingerprintText string) {
+	rule := v.reg.Get(id)
+	d := diag.Diagnostic{
+		RuleID:      rule.ID,
+		Severity:    rule.Severity,
+		Status:      status,
+		Message:     msg,
+		Location:    &loc,
+		Capability:  rule.Capability,
+		Evidence:    &diag.Evidence{Detector: "goraph/" + rule.Detector.Analyzer},
+		Fingerprint: diag.Fingerprint(rule.ID, loc.File, loc.Symbol, fingerprintText),
+	}
+	if rule.Remediation != nil {
+		d.Remediation = &diag.Remediation{Strategy: rule.Remediation.Strategy, Instruction: rule.Remediation.Guidance}
+	}
+	v.out = append(v.out, d)
+}
+
+// Implementation checks every leaf: signature (GRF-003), placeholder markers (GRF-002), exported names
+// (ARC-020), and orphaned files (ARC-022).
+func Implementation(root string, p *ir.Program, plan *gen.Plan) ([]diag.Diagnostic, error) {
 	if len(p.Features) == 0 {
 		return nil, nil
 	}
+	reg, err := rules.Load()
+	if err != nil {
+		return nil, err
+	}
+	v := &verdicts{reg: reg}
 	l := newLayout(p)
-	var out []obligation.Obligation
 	for _, pkg := range []string{"commands", "queries"} {
 		files, err := pkgFiles(root, l.dir(pkg))
 		if err != nil {
@@ -99,18 +164,19 @@ func Implementation(root string, p *ir.Program, plan *gen.Plan) ([]obligation.Ob
 				continue
 			}
 			declared[leaf.ID.FuncName()] = true
-			s, ok := byPath[l.leafPath(leaf)]
+			node, path := string(leaf.ID), l.leafPath(leaf)
+			s, ok := byPath[path]
 			if !ok {
-				miss := []obligation.Evidence{{Path: l.leafPath(leaf), Message: "missing; run goraph generate"}}
-				out = append(out, obligation.New("leaf.signature", string(leaf.ID), miss), obligation.New("leaf.implemented", string(leaf.ID), miss))
+				miss := []evidence{{path: path, msg: "missing; run goraph generate"}}
+				v.check("GRF-003", node, path, "signature matches the IR", miss)
+				v.check("GRF-002", node, path, "no placeholder left", miss)
 				continue
 			}
-			out = append(out,
-				obligation.New("leaf.signature", string(leaf.ID), l.signature(s, leaf)),
-				obligation.New("leaf.implemented", string(leaf.ID), placeholders(s)))
+			v.check("GRF-003", node, path, "signature matches the IR", l.signature(s, leaf))
+			v.check("GRF-002", node, path, "no placeholder left", placeholders(s))
 		}
 
-		var undeclared []obligation.Evidence
+		var undeclared []evidence
 		for _, s := range files {
 			for name, pos := range exported(s.file) {
 				if !declared[name] {
@@ -119,21 +185,20 @@ func Implementation(root string, p *ir.Program, plan *gen.Plan) ([]obligation.Ob
 			}
 		}
 		sortEvidence(undeclared)
-		out = append(out, obligation.New("leaf.declared", pkg, undeclared))
+		v.check("ARC-020", l.dir(pkg), l.dir(pkg), "exports only declared leaves", undeclared)
 
+		var orphans []evidence
 		for _, s := range files {
 			if !slices.ContainsFunc(plan.Files, func(f gen.File) bool { return f.Path == s.path }) {
-				o := obligation.New("leaf.orphan", s.path, []obligation.Evidence{{Path: s.path, Message: "no leaf in the IR owns this file"}})
-				o.Severity = obligation.Advisory
-				out = append(out, o)
+				orphans = append(orphans, evidence{path: s.path, msg: "no leaf in the IR owns this file"})
 			}
 		}
+		v.check("ARC-022", "", l.dir(pkg), "every file belongs to a leaf", orphans)
 	}
-	obligation.Sort(out)
-	return out, nil
+	return v.out, nil
 }
 
-func (l layout) signature(s source, leaf ir.Leaf) []obligation.Evidence {
+func (l layout) signature(s source, leaf ir.Leaf) []evidence {
 	name := leaf.ID.FuncName()
 	want := "func(domain." + leaf.Input.TypeName() + ") (domain." + leaf.Output.TypeName() + ", error)"
 	for _, d := range s.file.Decls {
@@ -143,14 +208,14 @@ func (l layout) signature(s source, leaf ir.Leaf) []obligation.Evidence {
 		}
 		got := shape(fn.Type)
 		if got != want {
-			return []obligation.Evidence{ev(s, fn.Pos(), "signature is "+got+", want "+want)}
+			return []evidence{ev(s, fn.Pos(), "signature is "+got+", want "+want)}
 		}
 		if local := importName(s.file, l.importPath("domain")); local != "domain" {
-			return []obligation.Evidence{ev(s, fn.Pos(), `"domain" must name `+l.importPath("domain"))}
+			return []evidence{ev(s, fn.Pos(), `"domain" must name `+l.importPath("domain"))}
 		}
 		return nil
 	}
-	return []obligation.Evidence{{Path: s.path, Message: "function " + name + " is missing"}}
+	return []evidence{{path: s.path, msg: "function " + name + " is missing"}}
 }
 
 // shape renders a function type without parameter names.
@@ -193,8 +258,8 @@ func importName(f *ast.File, path string) string {
 	return ""
 }
 
-func placeholders(s source) []obligation.Evidence {
-	var out []obligation.Evidence
+func placeholders(s source) []evidence {
+	var out []evidence
 	for _, cg := range s.file.Comments {
 		for _, c := range cg.List {
 			if strings.Contains(c.Text, "TODO(goraph)") {
@@ -239,12 +304,12 @@ func exported(f *ast.File) map[string]token.Pos {
 	return out
 }
 
-func sortEvidence(es []obligation.Evidence) {
-	slices.SortFunc(es, func(a, b obligation.Evidence) int {
-		if c := strings.Compare(a.Path, b.Path); c != 0 {
+func sortEvidence(es []evidence) {
+	slices.SortFunc(es, func(a, b evidence) int {
+		if c := strings.Compare(a.path, b.path); c != 0 {
 			return c
 		}
-		return a.Line - b.Line
+		return a.line - b.line
 	})
 }
 
@@ -261,19 +326,32 @@ func (l layout) allowed(pkg string) []string {
 	return nil
 }
 
-// Conformance checks imports against the profile allowlists, leaf purity, and acceptance files.
-func Conformance(root string, p *ir.Program) ([]obligation.Obligation, error) {
+// purity lists the rules a leaf package's files are checked against, with what a PASS of each says.
+var purity = []struct{ rule, ok string }{
+	{"ARC-021", "no init function or //go:linkname"},
+	{"CON-002", "starts no goroutine"},
+	{"CON-008", "declares no package-level variable"},
+}
+
+// Conformance checks imports against the profile allowlists (ARC-002), leaf purity (ARC-021, CON-002,
+// CON-008), and acceptance files (GRF-007).
+func Conformance(root string, p *ir.Program) ([]diag.Diagnostic, error) {
 	if len(p.Features) == 0 {
 		return nil, nil
 	}
+	reg, err := rules.Load()
+	if err != nil {
+		return nil, err
+	}
+	v := &verdicts{reg: reg}
 	l := newLayout(p)
 	leafOf := map[string]ir.ID{}
 	for _, leaf := range p.Leaves {
 		leafOf[l.leafPath(leaf)] = leaf.ID
 	}
-	imports := map[string][]obligation.Evidence{}
-	pure := map[string][]obligation.Evidence{}
-	var out []obligation.Obligation
+	imports := map[string][]evidence{}
+	pure := map[string][]evidence{}
+	at := map[string]string{} // node -> where its PASS points: the leaf file, or the package directory
 	for _, pkg := range []string{"domain", "operations", "commands", "queries"} {
 		files, err := pkgFiles(root, l.dir(pkg))
 		if err != nil {
@@ -282,12 +360,12 @@ func Conformance(root string, p *ir.Program) ([]obligation.Obligation, error) {
 		allow := l.allowed(pkg)
 		leafPackage := pkg == "commands" || pkg == "queries"
 		for _, s := range files {
-			node := l.dir(pkg)
+			node, file := l.dir(pkg), l.dir(pkg)
 			if id, ok := leafOf[s.path]; ok {
-				node = string(id)
+				node, file = string(id), s.path
 			}
 			if _, seen := imports[node]; !seen {
-				imports[node] = nil
+				imports[node], at[node] = nil, file
 				if leafPackage {
 					pure[node] = nil
 				}
@@ -304,55 +382,67 @@ func Conformance(root string, p *ir.Program) ([]obligation.Obligation, error) {
 		}
 	}
 	for _, leaf := range p.Leaves {
-		if _, ok := imports[string(leaf.ID)]; !ok {
-			imports[string(leaf.ID)] = []obligation.Evidence{{Path: l.leafPath(leaf), Message: "missing; run goraph generate"}}
-			pure[string(leaf.ID)] = nil
+		node := string(leaf.ID)
+		if _, ok := imports[node]; !ok { // a missing leaf fails here, and was not read, so purity has no verdict for it
+			at[node] = l.leafPath(leaf)
+			imports[node] = []evidence{{path: at[node], msg: "missing; run goraph generate"}}
 		}
 	}
 	for node, es := range imports {
-		out = append(out, obligation.New("imports.allowed", node, es))
+		v.check("ARC-002", node, at[node], "imports are on the allowlist", es)
 	}
 	for node, es := range pure {
-		out = append(out, obligation.New("leaf.pure", node, es))
+		for _, r := range purity {
+			v.check(r.rule, node, at[node], r.ok, slices.DeleteFunc(slices.Clone(es), func(e evidence) bool { return e.rule != r.rule }))
+		}
 	}
 	for _, f := range p.Features {
-		var missing []obligation.Evidence
+		var missing []evidence
 		for _, a := range f.Acceptance {
 			if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(a))); err != nil {
-				missing = append(missing, obligation.Evidence{Path: a, Message: "acceptance file is missing"})
+				missing = append(missing, evidence{path: a, msg: "acceptance file is missing"})
 			}
 		}
-		out = append(out, obligation.New("acceptance.present", string(f.ID), missing))
+		file := "internal/" + f.Domain // a feature without acceptance files has nothing else to point at
+		if len(f.Acceptance) > 0 {
+			file = f.Acceptance[0]
+		}
+		v.check("GRF-007", string(f.ID), file, "acceptance files exist", missing)
 	}
-	obligation.Sort(out)
-	return out, nil
+	return v.out, nil
 }
 
-// impurities finds init functions, package state, goroutines, and linkname directives.
-func impurities(s source) []obligation.Evidence {
-	var out []obligation.Evidence
+// impurities finds init functions and linkname directives (ARC-021), goroutines (CON-002), and
+// package-level variables (CON-008).
+func impurities(s source) []evidence {
+	var out []evidence
+	add := func(rule string, p token.Pos, msg string) {
+		e := ev(s, p, msg)
+		e.rule = rule
+		out = append(out, e)
+	}
 	for _, d := range s.file.Decls {
 		switch d := d.(type) {
 		case *ast.FuncDecl:
 			if d.Recv == nil && d.Name.Name == "init" {
-				out = append(out, ev(s, d.Pos(), "declares an init function"))
+				add("ARC-021", d.Pos(), "declares an init function")
 			}
 		case *ast.GenDecl:
 			if d.Tok == token.VAR {
-				out = append(out, ev(s, d.Pos(), "declares package-level variables"))
+				add("CON-008", d.Pos(), "declares package-level variables")
 			}
 		}
 	}
 	ast.Inspect(s.file, func(n ast.Node) bool {
 		if g, ok := n.(*ast.GoStmt); ok {
-			out = append(out, ev(s, g.Pos(), "starts a goroutine"))
+			add("CON-002", g.Pos(), "starts a goroutine")
 		}
 		return true
 	})
 	for _, cg := range s.file.Comments {
 		for _, c := range cg.List {
 			if strings.HasPrefix(c.Text, "//go:linkname") {
-				out = append(out, ev(s, c.Pos(), "uses //go:linkname"))
+				add("ARC-021", c.Pos(), "uses //go:linkname")
 			}
 		}
 	}

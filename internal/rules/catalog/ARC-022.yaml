@@ -1,0 +1,15 @@
+id: ARC-022
+name: orphaned-implementation
+category: architecture
+severity: warning
+status: implemented
+detector: {engine: goraph-graph, analyzer: leaf-orphan}
+execution: {tiers: [commit, ci]}
+remediation: {strategy: agent, guidance: "Delete the file or declare its leaf in the spec."}
+limitations: []
+exceptions: {allowed: true, approval_required: true, expiration_required: true}
+fixtures:
+  positive: testdata/reject/unexported-helper
+  negative: examples/hrm
+  boundary: testdata/reject/undeclared-export
+  false_positive: testdata/reject/exported-in-test

@@ -1,0 +1,16 @@
+id: GRF-007
+name: acceptance-obligation
+category: graph
+severity: error
+status: implemented
+detector: {engine: filesystem, analyzer: acceptance-present}
+execution: {tiers: [commit, ci]}
+remediation: {strategy: agent, guidance: "Restore the acceptance test the feature names; only an approved spec change may drop it."}
+limitations:
+  - Checks presence only; acceptance tests prove behavior when go test runs them.
+exceptions: {allowed: true, approval_required: true, expiration_required: true}
+fixtures:
+  positive: testdata/reject/acceptance-missing
+  negative: examples/hrm
+  boundary: testdata/reject/acceptance-renamed
+  false_positive: testdata/reject/acceptance-extra-file

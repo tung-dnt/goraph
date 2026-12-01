@@ -12,6 +12,8 @@ Status: Phase 0 output for [proposal v3](../proposal/v3-go-validation.md), 2026-
 
 ## The first vertical slice (V1)
 
+Done on 2026-12-01. Evidence: `internal/guard` tests (fixture module, fingerprint stability across a 10-line move, unresolvable pin → exit 3, configuration errors → exit 2, rule overrides, no compiler dependency); `internal/rules` tests (every catalog file follows the schema, every implemented rule's four fixtures exist); the rejection suite on rule IDs (30 cases); and `goraph guard check` on Lean Go `fbee63d` with no configuration: 0 findings, exit 0, tree checksum unchanged, while a planted unchecked `os.Remove` fails QUA-002 with exit 1.
+
 The smallest slice that proves the guard product stands alone on a real repository:
 
 1. `internal/diag`: the diagnostic model, fingerprints, terminal and JSON writers, exit-code resolution. Replaces `internal/obligation`; conformance commands switch to it in the same change.
@@ -23,7 +25,7 @@ The smallest slice that proves the guard product stands alone on a real reposito
 Exit checks for V1:
 
 - On a fixture module under `testdata/guard/` with one unchecked error and one copied lock, `guard check --format json` reports QUA-002 and CON-006 as FAIL, validates against `schemas/diagnostic.schema.json`, and exits 1.
-- With golangci-lint removed from `PATH`, it reports the validator as ERROR and exits 3.
+- With `.goraph/tools.lock` pinning a golangci-lint version that does not exist, it reports the validator as ERROR and exits 3 (tools never come from `PATH`, [ADR 0014](../adr/0014-tool-runner.md)).
 - With a corrupt `guard.yaml` key, it exits 2 and names the key and line.
 - Moving the offending function down ten lines keeps both fingerprints.
 - On Lean Go at `origin/main` (`fbee63d`), `guard check` runs with Lean Go's own `.golangci.yml` unchanged and no source change, and its findings equal `golangci-lint run` on the same tree.

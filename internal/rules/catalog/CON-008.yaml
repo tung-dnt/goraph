@@ -1,0 +1,16 @@
+id: CON-008
+name: mutable-global
+category: concurrency
+severity: error
+status: implemented
+detector: {engine: goraph-graph, analyzer: leaf-package-state}
+execution: {tiers: [commit, ci]}
+remediation: {strategy: agent, guidance: "Pass state as input; leaves hold no package-level variables."}
+limitations:
+  - Checks leaf packages only until capability policy lands (V3).
+exceptions: {allowed: true, approval_required: true, expiration_required: true}
+fixtures:
+  positive: testdata/reject/package-state
+  negative: examples/hrm
+  boundary: testdata/reject/package-const
+  false_positive: testdata/reject/local-var
