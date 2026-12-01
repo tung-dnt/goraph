@@ -14,11 +14,11 @@ During Phase 0 the owner first chose TypeScript on Nestflow, then reversed the c
 
 ## Decision
 
-The first and only target is Go. Generated workspaces use the Lean Go architecture with the graph profile from proposal 03. They reuse `pkg/workflow` and `pkg/worker` from Lean Go ([ADR 0006](0006-reuse-lean-go-runtime.md)). Nestflow is a design reference for durable execution, not a dependency.
+The first and only target is Go. Generated workspaces use the Lean Go architecture with the graph profile from proposal 03. They import leanflow, the workflow runtime extracted from Lean Go ([ADR 0009](0009-leanflow-runtime.md)). Nestflow is a design reference for durable execution, not a dependency.
 
 ## Consequences
 
-- Goraph builds the parts that Lean Go lacks: workflow persistence that implements `workflow.Entity`, leases, idle timeouts, versioned definitions, outbox delivery, and a Lambda scheduling adapter. These are M2 scope or later ([risk R2](../design/risks.md)).
+- Goraph builds the parts that leanflow lacks: idle timeouts, outbox delivery, and a Lambda scheduling adapter. These are M2 scope or later ([risk R2](../design/risks.md)). leanflow already provides workflow persistence, leases, and versioned definitions ([ADR 0009](0009-leanflow-runtime.md)).
 - Wiring errors fail `go build`, not application boot.
 - Static analysis uses `go/packages`, `go/types`, and later `x/tools/go/ssa`.
 - The company TypeScript stack gains nothing from Goraph until a second target exists. Proposal 01 forbids a second target before the first is stable.

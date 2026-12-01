@@ -1,6 +1,6 @@
 # ADR 0006: Generated workspaces import Lean Go's workflow and worker packages
 
-- Status: Accepted
+- Status: Superseded by [ADR 0009](0009-leanflow-runtime.md)
 - Date: 2026-12-01
 
 ## Context

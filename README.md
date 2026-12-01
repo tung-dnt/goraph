@@ -18,7 +18,7 @@ Status: M0 is in progress. `validate`, `generate`, `generate --check`, `verify-i
 
 ## Runtime
 
-Generated applications use the [Lean Go](https://github.com/tung-dnt/lean-go) architecture and import its `pkg/workflow` and `pkg/worker` packages. Production runs the generated Go code. It does not run a graph interpreter or a language model.
+Generated applications use the [Lean Go](https://github.com/tung-dnt/lean-go) architecture and import [leanflow](https://github.com/tung-dnt/leanflow) for workflows and background work. Production runs the generated Go code. It does not run a graph interpreter or a language model.
 
 ## License
 

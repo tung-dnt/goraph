@@ -24,7 +24,7 @@ Status: proposed, 2026-12-01. Each milestone ends with exit checks that a review
 3. Generate the profile packages `domain`, `operations`, `workflows`, and `commands`, plus `.goraph/ownership.json`, `.goraph/generation.lock`, `.goraph/ir.json`, and one `.mmd` file per operation and workflow.
 4. Implement the leaf by hand, in place of the implementation agent.
 5. Write acceptance tests for the two scenarios in proposal 06: a valid approval leaves 7 of 10 days, and an approval with 2 available days fails with `ErrInsufficientBalance` and changes nothing.
-6. Build the workflow with `workflow.New` from Lean Go in a test, with an in-memory store that lives in the test file.
+6. Build the workflow with leanflow's `workflow.New` in a test, with an in-memory store that lives in the test file.
 7. Write the rejection suite.
 
 Out of scope for M0: PostgreSQL, sqlc, HTTP adapters, transactions, the outbox, and workflow persistence.
@@ -66,11 +66,11 @@ Each case is an overlay in `testdata/reject/<case>/`, applied to a copy of `exam
 
 ## M2: durable workflows
 
-- Generate the workflow table, the claim, compare-and-set, and insert queries, and the `workflow.Entity` implementation.
+- Use leanflow's `pgstore.Store` and `pgstore.Driver`, and copy its `workflow_entities` migration into the workspace ([ADR 0009](../adr/0009-leanflow-runtime.md)).
 - Commit the outbox record with the business change. Deliver outbox records separately, and make delivery idempotent.
-- Wire `pkg/worker` into `internal/server` with cancel-and-join shutdown.
+- Wire `pgstore.Driver` into `internal/server` with cancel-and-join shutdown.
 - Design the Lambda scheduling adapter (R3).
-- Exit: the leave lifecycle passes tests for concurrent approval, duplicate delivery, restart replay, retry exhaustion, and an unknown commit acknowledgement, against real PostgreSQL. A SIGKILL crash test runs in CI.
+- Exit: the leave lifecycle passes tests for concurrent approval, duplicate delivery, restart replay, retry exhaustion, and an unknown commit acknowledgement, against real PostgreSQL. A SIGKILL crash test of the workspace runs in CI, as leanflow's `just recovery` does for the runtime.
 
 ## M3: semantic verification
 
