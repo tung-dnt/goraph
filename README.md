@@ -17,6 +17,8 @@ Start a workspace: `go run github.com/tung-dnt/goraph/cmd/goraph@latest init exa
 | [Phase 0 audit](docs/design/phase0-audit.md) | What Lean Go and Nestflow provide today |
 | [Prior art](docs/design/prior-art.md) | BESSER, Umple, JHipster, and library choices |
 | [ADRs](docs/adr/) | Each decision, with the alternatives rejected |
+| [Proposal v3: Go validation](docs/proposal/v3-go-validation.md) | Guardrails, architecture policy, compiler, and conformance as four Go-only products |
+| [Validation plan](docs/validation/plan.md) | Phase 0 output: first vertical slice and milestones V1 to V8, with the [assessment](docs/validation/assessment.md), [Lean Go audit](docs/validation/lean-go-audit.md), [tool matrix](docs/validation/tool-matrix.md), and [schemas](schemas/) |
 
 ## Runtime
 
