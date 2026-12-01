@@ -1,0 +1,96 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://github.com/tung-dnt/goraph/schemas/diagnostic.schema.json",
+	"title": "Goraph diagnostic report",
+	"description": "Output of goraph guard check, arch check, and conformance check (ADR 0011).",
+	"type": "object",
+	"additionalProperties": false,
+	"required": ["schema_version", "tool", "diagnostics"],
+	"properties": {
+		"schema_version": {"const": 1},
+		"tool": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": ["name", "version"],
+			"properties": {"name": {"const": "goraph"}, "version": {"type": "string"}}
+		},
+		"validators": {
+			"description": "Every validator that ran, so a missing or failed tool is visible even without findings.",
+			"type": "array",
+			"items": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": ["id", "status"],
+				"properties": {
+					"id": {"type": "string", "examples": ["golangci-lint", "go-test-race", "goraph-arch"]},
+					"version": {"type": "string"},
+					"status": {"enum": ["PASS", "FAIL", "SKIPPED", "ERROR"]},
+					"duration_ms": {"type": "integer", "minimum": 0},
+					"message": {"type": "string"}
+				}
+			}
+		},
+		"diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}}
+	},
+	"$defs": {
+		"status": {"enum": ["PASS", "FAIL", "UNKNOWN", "SKIPPED", "EXEMPT", "BASELINED", "ERROR"]},
+		"location": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": ["file"],
+			"properties": {
+				"file": {"type": "string", "description": "Slash-separated path relative to the repository root."},
+				"line": {"type": "integer", "minimum": 1},
+				"column": {"type": "integer", "minimum": 1},
+				"symbol": {"type": "string", "description": "Enclosing declaration, package-qualified, e.g. example.com/hrm/internal/leave/queries.GetBalance."}
+			}
+		},
+		"diagnostic": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": ["rule_id", "severity", "status", "message", "fingerprint"],
+			"properties": {
+				"rule_id": {"type": "string", "pattern": "^(CON|MEM|CTX|ARC|DB|SEC|PERF|CTR|GRF|QUA)-[0-9]{3}$"},
+				"severity": {"enum": ["error", "warning", "info"]},
+				"status": {"$ref": "#/$defs/status"},
+				"message": {"type": "string"},
+				"location": {"$ref": "#/$defs/location"},
+				"capability": {"type": "string", "pattern": "^[a-z_]+\\.[a-z_]+$"},
+				"expected": {"type": "string"},
+				"actual": {"type": "string"},
+				"evidence": {
+					"type": "object",
+					"additionalProperties": false,
+					"required": ["detector"],
+					"properties": {
+						"detector": {"type": "string", "examples": ["go-types", "golangci-lint/bodyclose", "go-test-race"]},
+						"call_path": {"type": "array", "items": {"type": "string"}},
+						"tool_output": {"type": "string", "description": "Redacted excerpt; never secret values."}
+					}
+				},
+				"remediation": {
+					"type": "object",
+					"additionalProperties": false,
+					"required": ["strategy"],
+					"properties": {
+						"strategy": {"enum": ["safe-fix", "agent", "human"]},
+						"instruction": {"type": "string"}
+					}
+				},
+				"exemption": {
+					"type": "object",
+					"additionalProperties": false,
+					"description": "Set when status is EXEMPT or BASELINED.",
+					"required": ["source", "approver"],
+					"properties": {
+						"source": {"enum": ["baseline", "exception"]},
+						"approver": {"type": "string"},
+						"reason": {"type": "string"},
+						"expires": {"type": "string", "format": "date"}
+					}
+				},
+				"fingerprint": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+			}
+		}
+	}
+}

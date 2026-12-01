@@ -1,0 +1,72 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://github.com/tung-dnt/goraph/schemas/architecture.schema.json",
+	"title": "Goraph architecture policy (.goraph/architecture.yaml)",
+	"description": "Layers classify packages by module-relative path patterns resolved through go/packages, never by import alias. A pattern may use {domain} once per path segment; ** matches any depth. Every non-test package must match exactly one layer, or an exclude, or the check reports ARC-016 (unclassified) or ARC-017 (ambiguous). A layer listed here replaces the extended profile's layer of the same name entirely (remapping replaces the matcher).",
+	"type": "object",
+	"additionalProperties": false,
+	"required": ["version", "layers"],
+	"properties": {
+		"version": {"const": 1},
+		"extends": {"enum": ["lean-go", "domain-cqrs", "goraph-native"]},
+		"strict": {"type": "boolean", "default": true, "description": "Unclassified and ambiguous packages fail; when false they are UNKNOWN."},
+		"exclude": {"type": "array", "items": {"type": "string"}, "description": "Path patterns outside the policy, e.g. testdata/**, tools/**."},
+		"layers": {
+			"type": "object",
+			"minProperties": 1,
+			"propertyNames": {"pattern": "^[a-z][a-z0-9_]*$"},
+			"additionalProperties": {"$ref": "#/$defs/layer"}
+		},
+		"domains": {
+			"description": "Approved edges between domains: a domain may import the listed domains (ARC-003). Domains not listed may import no other domain.",
+			"type": "object",
+			"additionalProperties": {"type": "array", "items": {"type": "string"}}
+		},
+		"capability_bindings": {
+			"type": "array",
+			"items": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": ["package", "capabilities"],
+				"properties": {
+					"package": {"type": "string"},
+					"symbol": {"type": "string", "description": "Function, Type.Method, or Type for every method; omitted means every exported symbol of the package."},
+					"capabilities": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/capability"}}
+				}
+			}
+		}
+	},
+	"$defs": {
+		"capability": {
+			"enum": [
+				"database.read", "database.write", "database.raw_sql", "database.schema_modify", "transaction.manage",
+				"network.inbound", "network.outbound", "network.raw_socket",
+				"event.publish", "event.consume",
+				"concurrency.spawn", "concurrency.parallel", "concurrency.lock", "concurrency.channel", "concurrency.background",
+				"filesystem.read", "filesystem.write", "process.execute", "environment.read",
+				"state.transition", "cache.read", "cache.write", "secret.read", "telemetry.emit", "sensitive_data.log"
+			]
+		},
+		"import_ref": {
+			"description": "stdlib, stdlib:<path>, self.<layer> (same domain), any.<layer> (any domain, subject to domains edges), module:<path prefix>, or approved.<group>.",
+			"type": "string",
+			"pattern": "^(stdlib(:[a-z0-9/._-]+)?|self\\.[a-z][a-z0-9_]*|any\\.[a-z][a-z0-9_]*|module:[A-Za-z0-9/._~-]+|approved\\.[a-z][a-z0-9_]*)$"
+		},
+		"layer": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": ["match"],
+			"properties": {
+				"match": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+				"allow_imports": {"type": "array", "items": {"$ref": "#/$defs/import_ref"}},
+				"capabilities": {
+					"description": "Direct effects this layer's code may have. Unlisted capabilities are denied. Calling a package of another layer that this layer may import is authorized delegation and does not count as a direct effect.",
+					"type": "object",
+					"propertyNames": {"$ref": "#/$defs/capability"},
+					"additionalProperties": {"enum": ["allow", "deny"]}
+				},
+				"owner": {"enum": ["compiler", "implementation", "integration", "sqlc", "maintainer"], "description": "Who may edit files of this layer (ARC-020)."}
+			}
+		}
+	}
+}

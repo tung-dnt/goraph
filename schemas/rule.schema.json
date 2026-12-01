@@ -1,0 +1,67 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://github.com/tung-dnt/goraph/schemas/rule.schema.json",
+	"title": "Goraph rule",
+	"description": "One entry of the rule registry (proposal v3 §7). IDs are stable: a retired ID is never reused with a new meaning. QUA covers the general-quality rules that v3 lists without IDs.",
+	"type": "object",
+	"additionalProperties": false,
+	"required": ["id", "name", "category", "severity", "detector", "execution", "status", "limitations", "exceptions"],
+	"properties": {
+		"id": {"type": "string", "pattern": "^(CON|MEM|CTX|ARC|DB|SEC|PERF|CTR|GRF|QUA)-[0-9]{3}$"},
+		"name": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
+		"category": {"enum": ["concurrency", "memory", "context", "architecture", "database", "security", "performance", "contracts", "graph", "quality"]},
+		"severity": {"enum": ["error", "warning", "info"]},
+		"status": {
+			"description": "implemented: detector exists and its fixtures pass. planned: catalogued, no detector. A planned rule never produces PASS.",
+			"enum": ["implemented", "planned", "retired"]
+		},
+		"detector": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": ["engine"],
+			"properties": {
+				"engine": {"enum": ["golangci-lint", "go-analysis", "go-types", "go-test", "govulncheck", "gitleaks", "sqlc", "filesystem", "goraph-graph"]},
+				"analyzer": {"type": "string", "description": "golangci-lint linter name, analyzer name, or test pattern."},
+				"version_pin": {"type": "string"}
+			}
+		},
+		"capability": {"type": "string", "pattern": "^[a-z_]+\\.[a-z_]+$"},
+		"execution": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": ["tiers"],
+			"properties": {"tiers": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["commit", "ci", "deep"]}}}
+		},
+		"remediation": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": ["strategy"],
+			"properties": {"strategy": {"enum": ["safe-fix", "agent", "human"]}, "guidance": {"type": "string"}}
+		},
+		"limitations": {"type": "array", "items": {"type": "string"}},
+		"exceptions": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": ["allowed"],
+			"properties": {
+				"allowed": {"type": "boolean"},
+				"approval_required": {"type": "boolean"},
+				"expiration_required": {"type": "boolean"}
+			}
+		},
+		"fixtures": {
+			"description": "Required before status may be implemented.",
+			"type": "object",
+			"additionalProperties": false,
+			"required": ["positive", "negative", "boundary", "false_positive"],
+			"properties": {
+				"positive": {"type": "string"},
+				"negative": {"type": "string"},
+				"boundary": {"type": "string"},
+				"false_positive": {"type": "string"}
+			}
+		}
+	},
+	"if": {"properties": {"status": {"const": "implemented"}}},
+	"then": {"required": ["fixtures"]}
+}
