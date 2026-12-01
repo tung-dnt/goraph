@@ -1,0 +1,47 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # gitleaks scans the history
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - name: vet
+        run: go vet ./...
+      - name: lint
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.14.0
+      - name: test, including the rejection suite and the CEL differential test
+        run: go test -race ./...
+      - name: build goraph
+        run: go build -o "$RUNNER_TEMP/goraph" ./cmd/goraph
+      - name: examples/hrm conforms
+        working-directory: examples/hrm
+        run: |
+          "$RUNNER_TEMP/goraph" validate
+          "$RUNNER_TEMP/goraph" generate --check
+          "$RUNNER_TEMP/goraph" verify-implementation
+          "$RUNNER_TEMP/goraph" verify-conformance
+          go vet ./...
+          go test -race ./...
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+      - name: gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

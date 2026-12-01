@@ -9,12 +9,12 @@
 		{
 			"path": ".goraph/generation.lock",
 			"owner": "compiler",
-			"sha256": "bbf45c28be18c88001d0164a8d8caa33d308d0aba581541be8fcf2b151c65d50"
+			"sha256": "7eb3e2b7d937a1ef282c5d34f28d44efcf7020fb05a93f1410d0bda8208b5f82"
 		},
 		{
 			"path": ".goraph/ir.json",
 			"owner": "compiler",
-			"sha256": "837d3c0895616a718ddb6af1e8fa40bb8a79c2b040ec279c948ebb97c6b09337"
+			"sha256": "1519b1f146abfe9df53a8aa6092d54f9ce51451f9a41912752588dd23b814240"
 		},
 		{
 			"path": "internal/hrm/commands/deduct_balance.go",
@@ -35,6 +35,10 @@
 			"path": "internal/hrm/operations/leaves_contract.go",
 			"owner": "compiler",
 			"sha256": "42b98235642b55886daa9c90ed12c4c4c058c8d872bc13f6a7d0daf029c47e0d"
+		},
+		{
+			"path": "specs/features/leave-management/acceptance/approve_test.go",
+			"owner": "acceptance"
 		}
 	]
 }

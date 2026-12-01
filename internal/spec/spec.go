@@ -32,10 +32,12 @@ func (e Error) Error() string { return e.Pos.String() + ": " + e.Msg }
 // List collects errors in source order.
 type List []Error
 
+// Add records an error at p.
 func (l *List) Add(p Pos, format string, args ...any) {
 	*l = append(*l, Error{p, fmt.Sprintf(format, args...)})
 }
 
+// Err returns the errors sorted by position, or nil.
 func (l List) Err() error {
 	if len(l) == 0 {
 		return nil
@@ -57,6 +59,7 @@ func (l List) Err() error {
 	return errors.Join(errs...)
 }
 
+// Workspace is every decoded spec, before resolution.
 type Workspace struct {
 	Module     string
 	Records    []Record
@@ -65,21 +68,25 @@ type Workspace struct {
 	Operations []Operation
 }
 
+// Config is goraph.yaml.
 type Config struct {
 	Module string `yaml:"module"`
 }
 
+// Record is specs/records/<record>.yaml.
 type Record struct {
 	Pos    Pos     `yaml:"-"`
 	ID     string  `yaml:"id"`
 	Fields []Field `yaml:"fields"`
 }
 
+// Field is one record field.
 type Field struct {
 	Name string `yaml:"name"`
 	Type string `yaml:"type"`
 }
 
+// Feature is specs/features/<feature>/feature.yaml.
 type Feature struct {
 	Pos        Pos        `yaml:"-"`
 	Dir        string     `yaml:"-"`
@@ -91,11 +98,13 @@ type Feature struct {
 	Acceptance []string   `yaml:"acceptance"`
 }
 
+// ErrorDef declares a business error in feature.yaml.
 type ErrorDef struct {
 	ID      string `yaml:"id"`
 	Message string `yaml:"message"`
 }
 
+// Leaf is one entry of leaves.yaml.
 type Leaf struct {
 	Pos    Pos      `yaml:"-"`
 	ID     string   `yaml:"id"`
@@ -105,6 +114,7 @@ type Leaf struct {
 	Errors []string `yaml:"errors"`
 }
 
+// Operation is specs/features/<feature>/operations/<operation>.yaml.
 type Operation struct {
 	Pos        Pos         `yaml:"-"`
 	ID         string      `yaml:"id"`
@@ -118,6 +128,7 @@ type Operation struct {
 	RawSteps   []yaml.Node `yaml:"steps"`
 }
 
+// Step is one step of an operation.
 type Step struct {
 	Pos        Pos               `yaml:"-"`
 	ValuePos   map[string]Pos    `yaml:"-"` // position of each key's value, for expressions and references

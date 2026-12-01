@@ -290,7 +290,7 @@ var (
 )
 ```
 
-`verify-implementation` uses `go/packages` and `go/types`. It fails a leaf when:
+`verify-implementation` reads leaf files with `go/parser` only, so it reports on code that does not build. The Go build of `operations/leaves_contract.go` is the type-level check of every signature. It fails a leaf when:
 
 - the function is missing or its signature differs from the IR,
 - the exact `TODO(goraph)` comment or the `goraph: unimplemented` panic is still present,

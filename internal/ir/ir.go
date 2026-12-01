@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 )
 
+// Schema is the IR version written to .goraph/ir.json.
 const Schema = "goraph.ir/v1"
 
 // ID is a stable dotted identifier such as "hrm.leave.approve".
@@ -14,6 +15,7 @@ type ID string
 // StepID names a step inside one operation.
 type StepID string
 
+// Program is the whole resolved workspace.
 type Program struct {
 	Schema     string      `json:"schema"`
 	Module     string      `json:"module"`
@@ -24,37 +26,43 @@ type Program struct {
 	Operations []Operation `json:"operations"`
 }
 
+// Feature groups operations under one owner and domain.
 type Feature struct {
 	ID         ID       `json:"id"`
 	Owner      string   `json:"owner"`
 	Domain     string   `json:"domain"`
 	Operations []ID     `json:"operations"`
-	Acceptance []string `json:"acceptance"`
+	Acceptance []string `json:"acceptance"` // test files, relative to the workspace root
 }
 
+// Record is a value type: an input, an output, or an entity.
 type Record struct {
 	ID     ID      `json:"id"`
 	Fields []Field `json:"fields"`
 }
 
-// Field.Type is a scalar name (string, bool, int, uuid, time) or a record ID.
+// Field is one record field. Type is a scalar name (string, bool, int, uuid, time) or a record ID.
 type Field struct {
 	Name string `json:"name"`
 	Type string `json:"type"`
 }
 
+// Error is a declared business error; it becomes a domain sentinel.
 type Error struct {
 	ID      ID     `json:"id"`
 	Message string `json:"message"`
 }
 
+// LeafKind says whether a leaf or operation mutates state.
 type LeafKind string
 
+// Leaf and operation kinds.
 const (
 	LeafCommand LeafKind = "command"
 	LeafQuery   LeafKind = "query"
 )
 
+// Leaf is a hand-written function with a signature fixed by the IR.
 type Leaf struct {
 	ID     ID       `json:"id"`
 	Kind   LeafKind `json:"kind"`
@@ -63,6 +71,7 @@ type Leaf struct {
 	Errors []ID     `json:"errors"`
 }
 
+// Operation is a processing tree that the compiler writes in full.
 type Operation struct {
 	ID         ID       `json:"id"`
 	Kind       LeafKind `json:"kind"`
@@ -80,11 +89,13 @@ type Step interface {
 	step()
 }
 
+// Authorize requires a permission, then continues to Next.
 type Authorize struct {
 	ID, Next   StepID
 	Permission string
 }
 
+// Condition branches on a boolean expression.
 type Condition struct {
 	ID              StepID
 	Expr            string
@@ -98,26 +109,38 @@ type Call struct {
 	Bind     []Binding
 }
 
+// Binding sets one field of a leaf input from an expression.
 type Binding struct {
 	Field string `json:"field"`
 	Expr  string `json:"expr"`
 }
 
+// Return ends the operation with the value of an expression.
 type Return struct {
 	ID    StepID
 	Value string
 }
 
+// Fail ends the operation with a declared error.
 type Fail struct {
 	ID    StepID
 	Error ID
 }
 
+// StepID implements Step.
 func (s Authorize) StepID() StepID { return s.ID }
+
+// StepID implements Step.
 func (s Condition) StepID() StepID { return s.ID }
-func (s Call) StepID() StepID      { return s.ID }
-func (s Return) StepID() StepID    { return s.ID }
-func (s Fail) StepID() StepID      { return s.ID }
+
+// StepID implements Step.
+func (s Call) StepID() StepID { return s.ID }
+
+// StepID implements Step.
+func (s Return) StepID() StepID { return s.ID }
+
+// StepID implements Step.
+func (s Fail) StepID() StepID { return s.ID }
 
 func (Authorize) step() {}
 func (Condition) step() {}
@@ -125,6 +148,7 @@ func (Call) step()      {}
 func (Return) step()    {}
 func (Fail) step()      {}
 
+// MarshalJSON writes the step with its kind tag.
 func (s Authorize) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
 		Kind       string `json:"kind"`
@@ -134,6 +158,7 @@ func (s Authorize) MarshalJSON() ([]byte, error) {
 	}{"authorize", s.ID, s.Next, s.Permission})
 }
 
+// MarshalJSON writes the step with its kind tag.
 func (s Condition) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
 		Kind    string `json:"kind"`
@@ -144,6 +169,7 @@ func (s Condition) MarshalJSON() ([]byte, error) {
 	}{"condition", s.ID, s.Expr, s.OnTrue, s.OnFalse})
 }
 
+// MarshalJSON writes the step with its kind tag.
 func (s Call) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
 		Kind string    `json:"kind"`
@@ -154,6 +180,7 @@ func (s Call) MarshalJSON() ([]byte, error) {
 	}{"call", s.ID, s.Leaf, s.Bind, s.Next})
 }
 
+// MarshalJSON writes the step with its kind tag.
 func (s Return) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
 		Kind  string `json:"kind"`
@@ -162,6 +189,7 @@ func (s Return) MarshalJSON() ([]byte, error) {
 	}{"return", s.ID, s.Value})
 }
 
+// MarshalJSON writes the step with its kind tag.
 func (s Fail) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
 		Kind  string `json:"kind"`
@@ -182,10 +210,14 @@ func Canonical(p *Program) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// Record finds a record by ID.
 func (p *Program) Record(id ID) (Record, bool) {
 	return find(p.Records, id, func(r Record) ID { return r.ID })
 }
+
+// Leaf finds a leaf by ID.
 func (p *Program) Leaf(id ID) (Leaf, bool) {
+	// Error finds an error by ID.
 	return find(p.Leaves, id, func(l Leaf) ID { return l.ID })
 }
 func (p *Program) Error(id ID) (Error, bool) {

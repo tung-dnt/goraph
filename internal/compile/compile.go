@@ -189,7 +189,11 @@ func (c *compiler) features(ws *spec.Workspace) {
 		if !domainRe.MatchString(f.Domain) {
 			c.errs.Add(f.Pos, "feature %s: domain %q must match %s", f.ID, f.Domain, domainRe)
 		}
-		feat := ir.Feature{ID: ir.ID(f.ID), Owner: f.Owner, Domain: f.Domain, Acceptance: slices.Sorted(slices.Values(f.Acceptance))}
+		feat := ir.Feature{ID: ir.ID(f.ID), Owner: f.Owner, Domain: f.Domain}
+		for _, a := range f.Acceptance {
+			feat.Acceptance = append(feat.Acceptance, f.Dir+"/"+a)
+		}
+		slices.Sort(feat.Acceptance)
 		for _, op := range f.Operations {
 			if !slices.ContainsFunc(ws.Operations, func(o spec.Operation) bool { return o.ID == op }) {
 				c.errs.Add(f.Pos, "feature %s refers to unknown operation %q", f.ID, op)

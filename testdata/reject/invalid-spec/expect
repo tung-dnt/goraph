@@ -1,0 +1,1 @@
+validate approve.yaml:12:24: step check-balance: input.balance.vacation_days >= input.request.requested_days: unknown field "vacation_days" on hrm.leave-balance

@@ -11,21 +11,23 @@ import (
 
 	"github.com/tung-dnt/goraph/internal/compile"
 	"github.com/tung-dnt/goraph/internal/gen"
+	"github.com/tung-dnt/goraph/internal/ir"
 	"github.com/tung-dnt/goraph/internal/obligation"
 	"github.com/tung-dnt/goraph/internal/spec"
 )
 
 // Plan loads the specs under root and builds the in-memory plan.
-func Plan(root string) (*gen.Plan, error) {
+func Plan(root string) (*ir.Program, *gen.Plan, error) {
 	ws, err := spec.Load(root)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	p, err := compile.Compile(ws)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return gen.Generate(p)
+	plan, err := gen.Generate(p)
+	return p, plan, err
 }
 
 // Write writes every compiler file, and each implementation file only when it does not exist yet.
@@ -91,7 +93,7 @@ func Check(root string, plan *gen.Plan) ([]obligation.Obligation, error) {
 		var extra []obligation.Evidence
 		for _, e := range entries {
 			p := dir + "/" + e.Name()
-			if !planned[p] && !(e.IsDir() && slices.Contains(plan.ProtectedDirs(), p)) {
+			if !planned[p] && (!e.IsDir() || !slices.Contains(plan.ProtectedDirs(), p)) {
 				extra = append(extra, obligation.Evidence{Path: p, Message: "not in the generation plan"})
 			}
 		}

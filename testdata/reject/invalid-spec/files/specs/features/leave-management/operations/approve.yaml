@@ -1,0 +1,23 @@
+id: hrm.leave.approve
+kind: command
+input: hrm.approve-input
+output: hrm.leave-balance
+errors: [hrm.insufficient-balance]
+permission: hrm.leave.approve
+entry: authorize
+steps:
+  - {id: authorize, kind: authorize, next: check-balance}
+  - id: check-balance
+    kind: condition
+    expr: input.balance.vacation_days >= input.request.requested_days
+    on_true: deduct
+    on_false: insufficient
+  - id: deduct
+    kind: call
+    leaf: hrm.leave.deduct-balance
+    bind:
+      balance: input.balance
+      days: input.request.requested_days
+    next: done
+  - {id: done, kind: return, value: deduct}
+  - {id: insufficient, kind: fail, error: hrm.insufficient-balance}

@@ -1,0 +1,28 @@
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+    - staticcheck
+    - revive
+    - gosec
+    - errorlint
+    - ineffassign
+    - unused
+  exclusions:
+    # sqlc output carries a "Code generated ... DO NOT EDIT." header, so it is skipped.
+    generated: strict
+    rules:
+      # goraph reads specs and writes source files at paths the user names, with normal source permissions.
+      - linters: [gosec]
+        text: "G301|G304|G306"
+      # Tests copy fixtures and run the go tool on temporary workspaces.
+      - path: _test\.go
+        linters: [gosec]
+        text: "G204|G703"

@@ -10,7 +10,7 @@
 				"hrm.leave.approve"
 			],
 			"acceptance": [
-				"acceptance/approve_test.go"
+				"specs/features/leave-management/acceptance/approve_test.go"
 			]
 		}
 	],
