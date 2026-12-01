@@ -1,0 +1,4 @@
+id: hrm.deduct-input
+fields:
+  - {name: balance, type: hrm.leave-balance}
+  - {name: days, type: int}

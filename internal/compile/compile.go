@@ -1,0 +1,395 @@
+// Package compile resolves specs into the IR and enforces the graph rules.
+package compile
+
+import (
+	"errors"
+	"go/token"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+
+	"github.com/tung-dnt/goraph/internal/expr"
+	"github.com/tung-dnt/goraph/internal/ir"
+	"github.com/tung-dnt/goraph/internal/spec"
+)
+
+var (
+	idRe     = regexp.MustCompile(`^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$`)
+	stepRe   = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+	fieldRe  = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+	domainRe = regexp.MustCompile(`^[a-z][a-z0-9]*$`)
+)
+
+// Names the generated operation body declares; a step variable may not shadow them.
+var reserved = map[string]bool{"ctx": true, "auth": true, "in": true, "err": true, "domain": true, "commands": true, "queries": true, "fmt": true, "context": true}
+
+// Compile builds the IR from ws. It returns every spec error it finds, sorted by position.
+func Compile(ws *spec.Workspace) (*ir.Program, error) {
+	c := &compiler{p: &ir.Program{Schema: ir.Schema, Module: ws.Module}, ids: map[string]spec.Pos{}}
+	c.declare(ws)
+	if err := c.errs.Err(); err != nil {
+		return nil, err
+	}
+	c.records(ws.Records)
+	c.leaves(ws.Leaves)
+	c.features(ws)
+	for _, o := range ws.Operations {
+		c.operation(o)
+	}
+	if err := c.errs.Err(); err != nil {
+		return nil, err
+	}
+	sortByID(c.p.Features, func(x ir.Feature) ir.ID { return x.ID })
+	sortByID(c.p.Records, func(x ir.Record) ir.ID { return x.ID })
+	sortByID(c.p.Errors, func(x ir.Error) ir.ID { return x.ID })
+	sortByID(c.p.Leaves, func(x ir.Leaf) ir.ID { return x.ID })
+	sortByID(c.p.Operations, func(x ir.Operation) ir.ID { return x.ID })
+	return c.p, nil
+}
+
+func sortByID[T any](xs []T, key func(T) ir.ID) {
+	sort.Slice(xs, func(i, j int) bool { return key(xs[i]) < key(xs[j]) })
+}
+
+type compiler struct {
+	p    *ir.Program
+	errs spec.List
+	ids  map[string]spec.Pos
+}
+
+func (c *compiler) id(pos spec.Pos, what, id string) {
+	if !idRe.MatchString(id) {
+		c.errs.Add(pos, "%s id %q must match %s", what, id, idRe)
+		return
+	}
+	if prev, ok := c.ids[id]; ok {
+		c.errs.Add(pos, "%s id %q is already declared at %s", what, id, prev)
+		return
+	}
+	c.ids[id] = pos
+}
+
+// declare registers every ID first, so that references resolve regardless of file order.
+func (c *compiler) declare(ws *spec.Workspace) {
+	for _, r := range ws.Records {
+		c.id(r.Pos, "record", r.ID)
+	}
+	for _, f := range ws.Features {
+		c.id(f.Pos, "feature", f.ID)
+		for _, e := range f.Errors {
+			c.id(f.Pos, "error", e.ID)
+			c.p.Errors = append(c.p.Errors, ir.Error{ID: ir.ID(e.ID), Message: e.Message})
+		}
+	}
+	for _, l := range ws.Leaves {
+		c.id(l.Pos, "leaf", l.ID)
+	}
+	for _, o := range ws.Operations {
+		c.id(o.Pos, "operation", o.ID)
+	}
+	domains := map[string]bool{}
+	for _, f := range ws.Features {
+		domains[f.Domain] = true
+	}
+	if len(domains) > 1 {
+		c.errs.Add(spec.Pos{File: "goraph.yaml", Line: 1, Col: 1}, "M0 supports one domain per workspace, found %d", len(domains))
+	}
+}
+
+func (c *compiler) records(rs []spec.Record) {
+	for _, r := range rs {
+		rec := ir.Record{ID: ir.ID(r.ID)}
+		seen := map[string]bool{}
+		for _, f := range r.Fields {
+			switch {
+			case !fieldRe.MatchString(f.Name):
+				c.errs.Add(r.Pos, "record %s: field %q must match %s", r.ID, f.Name, fieldRe)
+			case seen[f.Name]:
+				c.errs.Add(r.Pos, "record %s: field %q is declared twice", r.ID, f.Name)
+			case !ir.IsScalar(f.Type) && !c.isRecord(rs, f.Type):
+				c.errs.Add(r.Pos, "record %s: field %q has unknown type %q", r.ID, f.Name, f.Type)
+			}
+			seen[f.Name] = true
+			rec.Fields = append(rec.Fields, ir.Field{Name: f.Name, Type: f.Type})
+		}
+		c.p.Records = append(c.p.Records, rec)
+	}
+	// A record that contains itself has no Go representation.
+	for _, r := range rs {
+		if path := cycle(c.p, ir.ID(r.ID), nil); path != nil {
+			c.errs.Add(r.Pos, "record %s contains itself: %s", r.ID, strings.Join(path, " -> "))
+		}
+	}
+}
+
+func cycle(p *ir.Program, id ir.ID, path []string) []string {
+	if slices.Contains(path, string(id)) {
+		return append(path, string(id))
+	}
+	rec, _ := p.Record(id)
+	for _, f := range rec.Fields {
+		if !ir.IsScalar(f.Type) {
+			if c := cycle(p, ir.ID(f.Type), append(path, string(id))); c != nil {
+				return c
+			}
+		}
+	}
+	return nil
+}
+
+func (c *compiler) isRecord(rs []spec.Record, id string) bool {
+	return slices.ContainsFunc(rs, func(r spec.Record) bool { return r.ID == id })
+}
+
+func (c *compiler) recordRef(pos spec.Pos, what, id string) {
+	if _, ok := c.p.Record(ir.ID(id)); !ok {
+		c.errs.Add(pos, "%s refers to unknown record %q", what, id)
+	}
+}
+
+func (c *compiler) errorRefs(pos spec.Pos, what string, ids []string) []ir.ID {
+	out := make([]ir.ID, 0, len(ids))
+	for _, id := range ids {
+		if _, ok := c.p.Error(ir.ID(id)); !ok {
+			c.errs.Add(pos, "%s refers to unknown error %q", what, id)
+		}
+		out = append(out, ir.ID(id))
+	}
+	slices.Sort(out)
+	return out
+}
+
+func kind(k string) (ir.LeafKind, bool) {
+	switch ir.LeafKind(k) {
+	case ir.LeafCommand, ir.LeafQuery:
+		return ir.LeafKind(k), true
+	}
+	return "", false
+}
+
+func (c *compiler) leaves(ls []spec.Leaf) {
+	for _, l := range ls {
+		k, ok := kind(l.Kind)
+		if !ok {
+			c.errs.Add(l.Pos, "leaf %s: kind must be command or query, got %q", l.ID, l.Kind)
+		}
+		c.recordRef(l.Pos, "leaf "+l.ID+" input", l.Input)
+		c.recordRef(l.Pos, "leaf "+l.ID+" output", l.Output)
+		c.p.Leaves = append(c.p.Leaves, ir.Leaf{
+			ID: ir.ID(l.ID), Kind: k, Input: ir.ID(l.Input), Output: ir.ID(l.Output),
+			Errors: c.errorRefs(l.Pos, "leaf "+l.ID, l.Errors),
+		})
+	}
+}
+
+func (c *compiler) features(ws *spec.Workspace) {
+	owner := map[string]string{}
+	for _, f := range ws.Features {
+		if !domainRe.MatchString(f.Domain) {
+			c.errs.Add(f.Pos, "feature %s: domain %q must match %s", f.ID, f.Domain, domainRe)
+		}
+		feat := ir.Feature{ID: ir.ID(f.ID), Owner: f.Owner, Domain: f.Domain, Acceptance: slices.Sorted(slices.Values(f.Acceptance))}
+		for _, op := range f.Operations {
+			if !slices.ContainsFunc(ws.Operations, func(o spec.Operation) bool { return o.ID == op }) {
+				c.errs.Add(f.Pos, "feature %s refers to unknown operation %q", f.ID, op)
+			}
+			if prev, ok := owner[op]; ok {
+				c.errs.Add(f.Pos, "operation %s belongs to both %s and %s", op, prev, f.ID)
+			}
+			owner[op] = f.ID
+			feat.Operations = append(feat.Operations, ir.ID(op))
+		}
+		slices.Sort(feat.Operations)
+		c.p.Features = append(c.p.Features, feat)
+	}
+	for _, f := range ws.Features {
+		for id := range c.ids {
+			if ir.ID(id).Domain() != f.Domain {
+				c.errs.Add(c.ids[id], "id %q is outside domain %q", id, f.Domain)
+			}
+		}
+	}
+	for _, o := range ws.Operations {
+		if _, ok := owner[o.ID]; !ok {
+			c.errs.Add(o.Pos, "operation %s belongs to no feature", o.ID)
+		}
+	}
+}
+
+// fields each step kind may set, besides id and kind.
+var stepFields = map[string][]string{
+	"authorize": {"next", "permission"},
+	"condition": {"expr", "on_true", "on_false"},
+	"call":      {"leaf", "bind", "next"},
+	"return":    {"value"},
+	"fail":      {"error"},
+}
+
+func (c *compiler) operation(o spec.Operation) {
+	k, ok := kind(o.Kind)
+	if !ok {
+		c.errs.Add(o.Pos, "operation %s: kind must be command or query, got %q", o.ID, o.Kind)
+	}
+	c.recordRef(o.Pos, "operation "+o.ID+" input", o.Input)
+	c.recordRef(o.Pos, "operation "+o.ID+" output", o.Output)
+	op := ir.Operation{
+		ID: ir.ID(o.ID), Kind: k, Input: ir.ID(o.Input), Output: ir.ID(o.Output),
+		Errors: c.errorRefs(o.Pos, "operation "+o.ID, o.Errors), Permission: o.Permission, Entry: ir.StepID(o.Entry),
+	}
+
+	steps := map[string]spec.Step{}
+	for _, s := range o.Steps {
+		if !stepRe.MatchString(s.ID) {
+			c.errs.Add(s.Pos, "step id %q must match %s", s.ID, stepRe)
+		} else if _, dup := steps[s.ID]; dup {
+			c.errs.Add(s.Pos, "step %q is declared twice", s.ID)
+		}
+		allowed, known := stepFields[s.Kind]
+		if !known {
+			c.errs.Add(s.At("kind"), "step %s: unknown kind %q", s.ID, s.Kind)
+		}
+		for key := range s.ValuePos {
+			if key != "id" && key != "kind" && known && !slices.Contains(allowed, key) {
+				c.errs.Add(s.At(key), "step %s: a %s step has no %q", s.ID, s.Kind, key)
+			}
+		}
+		steps[s.ID] = s
+	}
+	if _, ok := steps[o.Entry]; !ok {
+		c.errs.Add(o.Pos, "operation %s: entry %q is not a step", o.ID, o.Entry)
+	}
+	if len(c.errs) > 0 {
+		return
+	}
+
+	w := walker{c: c, op: &op, steps: steps, preds: map[string]string{}}
+	w.walk(o.Entry, "", expr.Scope{Program: c.p, Vars: map[string]expr.Var{"input": {Go: "in", Type: o.Input}}})
+	for _, s := range o.Steps {
+		if _, ok := w.preds[s.ID]; !ok {
+			c.errs.Add(s.Pos, "step %s is unreachable from entry %s", s.ID, o.Entry)
+		}
+	}
+	sort.Slice(op.Steps, func(i, j int) bool { return op.Steps[i].StepID() < op.Steps[j].StepID() })
+	c.p.Operations = append(c.p.Operations, op)
+}
+
+type walker struct {
+	c     *compiler
+	op    *ir.Operation
+	steps map[string]spec.Step
+	preds map[string]string // step -> predecessor; "" for the entry
+}
+
+// walk visits a processing tree. Every step has one predecessor and every branch ends in return or fail.
+func (w *walker) walk(id, from string, scope expr.Scope) {
+	s, ok := w.steps[id]
+	if !ok {
+		w.c.errs.Add(w.steps[from].Pos, "step %s goes to unknown step %q", from, id)
+		return
+	}
+	if prev, seen := w.preds[id]; seen {
+		w.c.errs.Add(w.steps[from].Pos, "step %s goes to %s, which already follows %q: version 1 graphs must be trees", from, id, prev)
+		return
+	}
+	w.preds[id] = from
+	next := func(to, key string) {
+		if to == "" {
+			w.c.errs.Add(s.Pos, "step %s needs %s", id, key)
+			return
+		}
+		w.walk(to, id, scope)
+	}
+
+	switch s.Kind {
+	case "authorize":
+		perm := s.Permission
+		if perm == "" {
+			perm = w.op.Permission
+		}
+		if perm == "" {
+			w.c.errs.Add(s.Pos, "step %s: no permission, and the operation declares none", id)
+		}
+		w.op.Steps = append(w.op.Steps, ir.Authorize{ID: ir.StepID(id), Next: ir.StepID(s.Next), Permission: perm})
+		next(s.Next, "next")
+	case "condition":
+		w.expr(s, "expr", s.Expr, scope, "bool")
+		w.op.Steps = append(w.op.Steps, ir.Condition{ID: ir.StepID(id), Expr: s.Expr, OnTrue: ir.StepID(s.OnTrue), OnFalse: ir.StepID(s.OnFalse)})
+		next(s.OnTrue, "on_true")
+		next(s.OnFalse, "on_false")
+	case "call":
+		w.call(s, scope)
+		v := ir.Camel(id)
+		if reserved[v] || token.IsKeyword(v) {
+			w.c.errs.Add(s.Pos, "step id %q collides with the generated name %q", id, v)
+		}
+		leaf, _ := w.c.p.Leaf(ir.ID(s.Leaf))
+		inner := expr.Scope{Program: scope.Program, Vars: map[string]expr.Var{strings.ReplaceAll(id, "-", "_"): {Go: v, Type: string(leaf.Output)}}}
+		for k, x := range scope.Vars {
+			inner.Vars[k] = x
+		}
+		if s.Next == "" {
+			w.c.errs.Add(s.Pos, "step %s needs next", id)
+			return
+		}
+		w.walk(s.Next, id, inner)
+	case "return":
+		w.expr(s, "value", s.Value, scope, string(w.op.Output))
+		w.op.Steps = append(w.op.Steps, ir.Return{ID: ir.StepID(id), Value: s.Value})
+	case "fail":
+		if !slices.Contains(w.op.Errors, ir.ID(s.Error)) {
+			w.c.errs.Add(s.At("error"), "step %s fails with %q, which operation %s does not declare", id, s.Error, w.op.ID)
+		}
+		w.op.Steps = append(w.op.Steps, ir.Fail{ID: ir.StepID(id), Error: ir.ID(s.Error)})
+	}
+}
+
+func (w *walker) call(s spec.Step, scope expr.Scope) {
+	leaf, ok := w.c.p.Leaf(ir.ID(s.Leaf))
+	if !ok {
+		w.c.errs.Add(s.At("leaf"), "step %s calls unknown leaf %q", s.ID, s.Leaf)
+		return
+	}
+	if w.op.Kind == ir.LeafQuery && leaf.Kind == ir.LeafCommand {
+		w.c.errs.Add(s.At("leaf"), "query operation %s cannot call command leaf %s", w.op.ID, leaf.ID)
+	}
+	for _, e := range leaf.Errors {
+		if !slices.Contains(w.op.Errors, e) {
+			w.c.errs.Add(s.At("leaf"), "leaf %s may fail with %s, which operation %s does not declare", leaf.ID, e, w.op.ID)
+		}
+	}
+	in, _ := w.c.p.Record(leaf.Input)
+	call := ir.Call{ID: ir.StepID(s.ID), Next: ir.StepID(s.Next), Leaf: leaf.ID}
+	for _, f := range in.Fields {
+		src, ok := s.Bind[f.Name]
+		if !ok {
+			w.c.errs.Add(s.At("bind"), "step %s does not bind field %q of %s", s.ID, f.Name, in.ID)
+			continue
+		}
+		w.expr(s, "bind", src, scope, f.Type)
+		call.Bind = append(call.Bind, ir.Binding{Field: f.Name, Expr: src})
+	}
+	for name := range s.Bind {
+		if _, ok := in.FieldType(name); !ok {
+			w.c.errs.Add(s.At("bind"), "step %s binds %q, which %s does not have", s.ID, name, in.ID)
+		}
+	}
+	sort.Slice(call.Bind, func(i, j int) bool { return call.Bind[i].Field < call.Bind[j].Field })
+	w.op.Steps = append(w.op.Steps, call)
+}
+
+func (w *walker) expr(s spec.Step, key, src string, scope expr.Scope, want string) {
+	pos := s.At(key)
+	_, got, err := expr.Compile(src, scope)
+	var ee *expr.Error
+	if errors.As(err, &ee) {
+		if key != "bind" {
+			pos.Col += ee.Col - 1
+		}
+		w.c.errs.Add(pos, "step %s: %s: %s", s.ID, src, ee.Msg)
+		return
+	}
+	if got != want {
+		w.c.errs.Add(pos, "step %s: %s has type %s, want %s", s.ID, src, got, want)
+	}
+}

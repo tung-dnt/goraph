@@ -1,0 +1,4 @@
+id: hrm.approve-input
+fields:
+  - {name: request, type: hrm.leave-request}
+  - {name: balance, type: hrm.leave-balance}

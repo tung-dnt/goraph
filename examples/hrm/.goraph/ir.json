@@ -1,0 +1,148 @@
+{
+	"schema": "goraph.ir/v1",
+	"module": "example.com/hrm",
+	"features": [
+		{
+			"id": "hrm.leave-management",
+			"owner": "hrm-team",
+			"domain": "hrm",
+			"operations": [
+				"hrm.leave.approve"
+			],
+			"acceptance": [
+				"acceptance/approve_test.go"
+			]
+		}
+	],
+	"records": [
+		{
+			"id": "hrm.approve-input",
+			"fields": [
+				{
+					"name": "request",
+					"type": "hrm.leave-request"
+				},
+				{
+					"name": "balance",
+					"type": "hrm.leave-balance"
+				}
+			]
+		},
+		{
+			"id": "hrm.deduct-input",
+			"fields": [
+				{
+					"name": "balance",
+					"type": "hrm.leave-balance"
+				},
+				{
+					"name": "days",
+					"type": "int"
+				}
+			]
+		},
+		{
+			"id": "hrm.leave-balance",
+			"fields": [
+				{
+					"name": "employee_id",
+					"type": "uuid"
+				},
+				{
+					"name": "available_days",
+					"type": "int"
+				}
+			]
+		},
+		{
+			"id": "hrm.leave-request",
+			"fields": [
+				{
+					"name": "id",
+					"type": "uuid"
+				},
+				{
+					"name": "employee_id",
+					"type": "uuid"
+				},
+				{
+					"name": "requested_days",
+					"type": "int"
+				},
+				{
+					"name": "status",
+					"type": "string"
+				}
+			]
+		}
+	],
+	"errors": [
+		{
+			"id": "hrm.insufficient-balance",
+			"message": "insufficient leave balance"
+		}
+	],
+	"leaves": [
+		{
+			"id": "hrm.leave.deduct-balance",
+			"kind": "command",
+			"input": "hrm.deduct-input",
+			"output": "hrm.leave-balance",
+			"errors": []
+		}
+	],
+	"operations": [
+		{
+			"id": "hrm.leave.approve",
+			"kind": "command",
+			"input": "hrm.approve-input",
+			"output": "hrm.leave-balance",
+			"errors": [
+				"hrm.insufficient-balance"
+			],
+			"permission": "hrm.leave.approve",
+			"entry": "authorize",
+			"steps": [
+				{
+					"kind": "authorize",
+					"id": "authorize",
+					"next": "check-balance",
+					"permission": "hrm.leave.approve"
+				},
+				{
+					"kind": "condition",
+					"id": "check-balance",
+					"expr": "input.balance.available_days \u003e= input.request.requested_days",
+					"on_true": "deduct",
+					"on_false": "insufficient"
+				},
+				{
+					"kind": "call",
+					"id": "deduct",
+					"leaf": "hrm.leave.deduct-balance",
+					"bind": [
+						{
+							"field": "balance",
+							"expr": "input.balance"
+						},
+						{
+							"field": "days",
+							"expr": "input.request.requested_days"
+						}
+					],
+					"next": "done"
+				},
+				{
+					"kind": "return",
+					"id": "done",
+					"value": "deduct"
+				},
+				{
+					"kind": "fail",
+					"id": "insufficient",
+					"error": "hrm.insufficient-balance"
+				}
+			]
+		}
+	]
+}

@@ -81,7 +81,7 @@ type Record struct {
 
 type Field struct {
 	Name string // snake_case in specs, PascalCase in Go
-	Type Scalar // string, bool, int, uuid, time (decimal arrives in M1)
+	Type string // a scalar (string, bool, int, uuid, time; decimal arrives in M1) or a record ID, for nested records
 }
 
 type Leaf struct {
@@ -222,7 +222,9 @@ steps:
   - {id: insufficient, kind: fail, error: hrm.insufficient-balance}
 ```
 
-Expressions use a CEL subset. `cel-go` parses and type-checks them against the IR records, and the compiler emits the equivalent Go expression. Production code does not run a CEL interpreter ([ADR 0004](../adr/0004-cel-expressions-compiled-to-go.md)).
+Expressions use a CEL subset. `cel-go` parses them with macros disabled. The compiler type-checks the parsed AST against the IR records itself, because `cel-go`'s checker needs protobuf or Go types that do not exist at compile time, and then emits the equivalent Go expression. Production code does not run a CEL interpreter ([ADR 0004](../adr/0004-cel-expressions-compiled-to-go.md)). A CEL name cannot hold `-`, so an expression names the output of call step `check-balance` as `check_balance`.
+
+Errors are declared in `feature.yaml` as `errors: [{id, message}]`, and each becomes a `domain.Err…` sentinel.
 
 A `call` step binds every field of the leaf input exactly once. Each binding is an expression whose type must equal the field type. The compiler rejects a missing field, an extra field, and a type mismatch. In an expression, `input` is the operation input, and the ID of an earlier `call` step is that step's output.
 

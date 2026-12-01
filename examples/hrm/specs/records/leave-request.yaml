@@ -1,0 +1,6 @@
+id: hrm.leave-request
+fields:
+  - {name: id, type: uuid}
+  - {name: employee_id, type: uuid}
+  - {name: requested_days, type: int}
+  - {name: status, type: string}

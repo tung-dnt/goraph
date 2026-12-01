@@ -1,0 +1,4 @@
+id: hrm.leave-balance
+fields:
+  - {name: employee_id, type: uuid}
+  - {name: available_days, type: int}

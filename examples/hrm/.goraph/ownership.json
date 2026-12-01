@@ -1,0 +1,40 @@
+{
+	"schema": "goraph.ownership/v1",
+	"files": [
+		{
+			"path": ".goraph/diagrams/hrm.leave.approve.mmd",
+			"owner": "compiler",
+			"sha256": "081d2b091917072023918f9fec3219cc286d5e1e53231c0fc6ee8ab6c2802747"
+		},
+		{
+			"path": ".goraph/generation.lock",
+			"owner": "compiler",
+			"sha256": "bbf45c28be18c88001d0164a8d8caa33d308d0aba581541be8fcf2b151c65d50"
+		},
+		{
+			"path": ".goraph/ir.json",
+			"owner": "compiler",
+			"sha256": "837d3c0895616a718ddb6af1e8fa40bb8a79c2b040ec279c948ebb97c6b09337"
+		},
+		{
+			"path": "internal/hrm/commands/deduct_balance.go",
+			"owner": "implementation",
+			"leaf": "hrm.leave.deduct-balance"
+		},
+		{
+			"path": "internal/hrm/domain/domain.go",
+			"owner": "compiler",
+			"sha256": "49551840efd350152daa8c4b469da1ea6b8750e7da9195ba289f867b0d44f08a"
+		},
+		{
+			"path": "internal/hrm/operations/approve.go",
+			"owner": "compiler",
+			"sha256": "4b19eba5560157fa9b614a8a4bf93a78a1cad01e2f02af3c8cb1a80e1736f64d"
+		},
+		{
+			"path": "internal/hrm/operations/leaves_contract.go",
+			"owner": "compiler",
+			"sha256": "42b98235642b55886daa9c90ed12c4c4c058c8d872bc13f6a7d0daf029c47e0d"
+		}
+	]
+}
