@@ -92,6 +92,9 @@ func (c *compiler) declare(ws *spec.Workspace) {
 	for _, f := range ws.Features {
 		domains[f.Domain] = true
 	}
+	if len(ws.Features) == 0 && len(ws.Records)+len(ws.Leaves)+len(ws.Operations) > 0 {
+		c.errs.Add(spec.Pos{File: "specs", Line: 1, Col: 1}, "records, leaves and operations need a feature that names their domain")
+	}
 	if len(domains) > 1 {
 		c.errs.Add(spec.Pos{File: "goraph.yaml", Line: 1, Col: 1}, "M0 supports one domain per workspace, found %d", len(domains))
 	}

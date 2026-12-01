@@ -66,11 +66,11 @@ func (p *Plan) ProtectedDirs() []string {
 // Generate builds the whole plan, formatting every Go file.
 func Generate(p *ir.Program) (*Plan, error) {
 	g := &generator{p: p, plan: &Plan{}}
-	if len(p.Features) == 0 {
-		return nil, fmt.Errorf("no features")
+	steps := []func() error{g.meta} // an empty workspace, right after goraph init
+	if len(p.Features) > 0 {
+		g.dom = p.Features[0].Domain
+		steps = []func() error{g.domain, g.operations, g.contract, g.leaves, g.diagrams, g.meta}
 	}
-	g.dom = p.Features[0].Domain
-	steps := []func() error{g.domain, g.operations, g.contract, g.leaves, g.diagrams, g.meta}
 	for _, step := range steps {
 		if err := step(); err != nil {
 			return nil, err

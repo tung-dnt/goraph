@@ -79,6 +79,9 @@ func ev(s source, p token.Pos, msg string) obligation.Evidence {
 
 // Implementation checks every leaf: signature, placeholder markers, exported names, orphans.
 func Implementation(root string, p *ir.Program, plan *gen.Plan) ([]obligation.Obligation, error) {
+	if len(p.Features) == 0 {
+		return nil, nil
+	}
 	l := newLayout(p)
 	var out []obligation.Obligation
 	for _, pkg := range []string{"commands", "queries"} {
@@ -260,6 +263,9 @@ func (l layout) allowed(pkg string) []string {
 
 // Conformance checks imports against the profile allowlists, leaf purity, and acceptance files.
 func Conformance(root string, p *ir.Program) ([]obligation.Obligation, error) {
+	if len(p.Features) == 0 {
+		return nil, nil
+	}
 	l := newLayout(p)
 	leafOf := map[string]ir.ID{}
 	for _, leaf := range p.Leaves {

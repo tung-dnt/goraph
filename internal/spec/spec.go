@@ -70,7 +70,14 @@ type Workspace struct {
 
 // Config is goraph.yaml.
 type Config struct {
-	Module string `yaml:"module"`
+	Module   string   `yaml:"module"`
+	Template Template `yaml:"template"`
+}
+
+// Template records the Lean Go template that goraph init cloned.
+type Template struct {
+	URL    string `yaml:"url"`
+	Commit string `yaml:"commit"`
 }
 
 // Record is specs/records/<record>.yaml.

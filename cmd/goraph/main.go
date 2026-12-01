@@ -19,6 +19,8 @@ import (
 const usage = `usage: goraph [-C dir] <command>
 
 commands:
+  init [--template url] [--ref ref] [--goraph-version v] <module> <dir>
+                                 clone the Lean Go template into dir as a new Goraph workspace
   validate                       parse, resolve, and validate specs
   generate                       write protected files, missing leaves, manifest, and lock
   generate --check               compare the generation plan with disk, without writing
@@ -58,6 +60,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	cmd := fl.Arg(0)
+	if cmd == "init" {
+		return initWorkspace(fl.Args()[1:], stderr)
+	}
 	sub := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	sub.SetOutput(stderr)
 	checkOnly := sub.Bool("check", false, "compare with disk instead of writing")
