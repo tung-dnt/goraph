@@ -1,0 +1,396 @@
+# Goraph technical design
+
+Status: Proposed, 2026-12-01. This design implements proposal v2 ([`docs/proposal/README.md`](../proposal/README.md)) on the Go target chosen in [ADR 0001](../adr/0001-go-first-target.md). Where this design narrows the proposal, the narrowing is named and links to its ADR.
+
+## Goal
+
+Goraph compiles an approved feature graph into ordinary Go code. The compiler owns structure and control flow. People and agents write only leaf functions with fixed signatures. CI rejects any repository where the code and the graph disagree on what Goraph can check, and it reports what it cannot check as `UNKNOWN`.
+
+## Terms
+
+| Term | Meaning in this design |
+|---|---|
+| Workspace | A repository that holds `goraph.yaml`, `specs/`, and the generated Go application. It is separate from the compiler repository. |
+| Spec | A YAML file under `specs/` that a human approves. Specs are the only authoring source ([ADR 0002](../adr/0002-graph-source-format.md)). |
+| IR | The typed, resolved, versioned program built from all specs ([ADR 0003](../adr/0003-versioned-ir.md)). |
+| Leaf | A function with a signature from the IR and a body written by a person or an agent. Leaves live in `commands/` and `queries/`. |
+| Operation | A processing graph. The compiler writes its whole Go body. |
+| Workflow | A durable state lifecycle. The compiler writes a `pkg/workflow` definition for it. |
+| Protected file | A file that the compiler writes and that nobody edits. The ownership manifest records its hash. |
+| Obligation | One checkable claim about the workspace, with a status of `PASS`, `FAIL`, `UNKNOWN`, or `EXEMPT`. |
+
+## Pipeline
+
+```mermaid
+flowchart LR
+	S[specs/**.yaml] --> P[parse with source spans]
+	P --> R[resolve IDs and types]
+	R --> V[validate graph rules]
+	V --> I[IR, canonical JSON]
+	I --> G[plan files in memory]
+	G --> F[go/format every Go file]
+	F --> W{--check?}
+	W -->|no| D[write files, manifest, lock]
+	W -->|yes| C[compare with disk]
+	C --> O[obligations report]
+	D --> Y[verify-implementation and verify-conformance]
+	Y --> O
+```
+
+Each stage is a pure function from its input to its output, except the last write. `generate` builds the whole plan in memory and formats it before it writes anything. A failure at any stage leaves the disk unchanged.
+
+## Data shapes
+
+### IR
+
+The IR lives in `internal/ir`. Every collection is a slice sorted by ID, so that two compiles of the same specs produce byte-identical JSON.
+
+```go
+package ir
+
+const Schema = "goraph.ir/v1"
+
+// ID is a stable dotted identifier such as "hrm.leave.approve".
+// The compiler rejects IDs that do not match ^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$.
+type ID string
+
+type Program struct {
+	Schema     string
+	Module     string // Go module path of the workspace
+	Features   []Feature
+	Records    []Record // value types for inputs, outputs, and entities
+	Errors     []Error
+	Leaves     []Leaf
+	Operations []Operation
+	Workflows  []Workflow
+}
+
+type Feature struct {
+	ID         ID
+	Owner      string
+	Domain     string // Go package directory under internal/
+	Operations []ID
+	Workflows  []ID
+	Acceptance []string // paths of acceptance files, relative to the feature
+}
+
+type Record struct {
+	ID     ID
+	Fields []Field // declaration order is kept, because it is the Go field order
+}
+
+type Field struct {
+	Name string // snake_case in specs, PascalCase in Go
+	Type Scalar // string, bool, int, uuid, time (decimal arrives in M1)
+}
+
+type Leaf struct {
+	ID     ID
+	Kind   LeafKind // command or query
+	Input  ID       // a Record
+	Output ID       // a Record
+	Errors []ID
+}
+
+type Operation struct {
+	ID         ID
+	Kind       OpKind // command or query
+	Input      ID
+	Output     ID
+	Errors     []ID
+	Permission string
+	Entry      StepID
+	Steps      []Step
+}
+
+type Workflow struct {
+	ID          ID
+	Entity      ID
+	States      []State // Kind is idle, final, or transient. The compiler adds "failed".
+	Initial     string
+	Transitions []Transition // Event is the label that becomes a typed method
+}
+```
+
+`Step` is a sealed interface in memory and a tagged object in JSON. Each concrete step type holds only the fields its kind uses, so a `condition` step cannot carry a leaf reference.
+
+```go
+type Step interface{ step() }
+
+type Authorize struct{ ID, Next StepID; Permission string }
+type Condition struct{ ID StepID; Expr Expr; OnTrue, OnFalse StepID }
+type Call      struct{ ID, Next StepID; Leaf ID; Bind []Binding } // one Binding per field of the leaf input, sorted by field
+type Binding   struct{ Field string; Expr Expr }
+type Return    struct{ ID StepID; Value string }
+type Fail      struct{ ID StepID; Error ID }
+```
+
+Version 1 supports the step kinds `authorize`, `condition`, `call`, `return`, and `fail`. M1 adds `query`, `create`, `update`, `delete`, `transaction`, `map`, and `validate`. M2 adds `emit` for the outbox. The proposal lists `custom` as a kind. Goraph models custom work as a `call` to a leaf, so that every hand-written body has a declared signature.
+
+Version 1 processing graphs must be trees. Every step except the entry has one predecessor, and every branch ends in `return` or `fail`. The compiler rejects merges and cycles, with the source span of the offending edge. A tree compiles to nested `if` statements without `goto`. Merges come back when a real feature needs one ([risk R11](risks.md)).
+
+### Ownership manifest
+
+`.goraph/ownership.json` lists every path the compiler knows about. The compiler writes it, and `generate --check` compares it like any other protected file.
+
+```json
+{
+	"schema": "goraph.ownership/v1",
+	"files": [
+		{"path": "internal/hrm/operations/approve_leave.go", "owner": "compiler", "sha256": "…"},
+		{"path": "internal/hrm/commands/deduct_balance.go", "owner": "implementation", "leaf": "hrm.leave.deduct-balance"}
+	]
+}
+```
+
+| Owner | Who edits | What CI checks |
+|---|---|---|
+| `compiler` | Nobody. `goraph generate` rewrites it. | Bytes match the in-memory plan. |
+| `implementation` | The implementation agent assigned to the leaf. | Signature, imports, markers, exported names. |
+| `integration` | The integration agent (connectors and custom SQL, M3). | Same as `implementation`, with its own allowlist. |
+| `acceptance` | A human, or an agent with separate approval. | Present for every acceptance file the feature names. |
+| `maintainer` | Maintainers. Declared in `goraph.yaml`. | Not checked by Goraph. Existing gates apply. |
+
+### Lock file
+
+`.goraph/generation.lock` pins what generation depends on: the Goraph version, the IR schema, the Go toolchain version, and a SHA-256 of the canonical IR. `generate --check` fails when the running Go version differs from the lock, because `go/format` output may change between Go releases ([risk R6](risks.md)). The compiler writes every import from the IR and never calls `golang.org/x/tools/imports`, whose output depends on the machine ([prior art](prior-art.md#reproducible-go-output)).
+
+### Obligations
+
+Every check produces obligations. There is no check that only prints text.
+
+```go
+type Obligation struct {
+	ID       string   // "<rule>/<node-id>", for example "leaf.signature/hrm.leave.deduct-balance"
+	Rule     string
+	Node     ir.ID
+	Severity Severity // required or advisory
+	Status   Status   // pass, fail, unknown, or exempt
+	Evidence []Evidence
+}
+
+type Evidence struct {
+	Path    string
+	Line    int
+	Message string
+}
+```
+
+`goraph report` prints obligations as JSON or Markdown. A command exits with status 1 when any required obligation is `FAIL` or `UNKNOWN`. Exemptions arrive in M3 and need an approver, a reason, a scope, and an expiry.
+
+## Spec format
+
+Specs are YAML, decoded with `go.yaml.in/yaml/v4` and the options `WithKnownFields` and `WithUniqueKeys`. The parser keeps line and column for every node, and it rejects unknown and duplicate keys. Mermaid files are generated from the IR for review. Nobody writes them ([ADR 0002](../adr/0002-graph-source-format.md)).
+
+```text
+goraph.yaml
+specs/
+	records/<record>.yaml
+	features/<feature>/
+		feature.yaml
+		leaves.yaml
+		operations/<operation>.yaml
+		workflows/<workflow>.yaml
+		acceptance/*_test.go       # owner: acceptance
+```
+
+An operation spec, for the approval in proposal 02:
+
+```yaml
+id: hrm.leave.approve
+kind: command
+input: hrm.approve-input
+output: hrm.leave-balance
+errors: [hrm.insufficient-balance]
+permission: hrm.leave.approve
+entry: authorize
+steps:
+  - {id: authorize, kind: authorize, next: check-balance}
+  - id: check-balance
+    kind: condition
+    expr: input.balance.available_days >= input.request.requested_days
+    on_true: deduct
+    on_false: insufficient
+  - id: deduct
+    kind: call
+    leaf: hrm.leave.deduct-balance
+    bind:
+      balance: input.balance
+      days: input.request.requested_days
+    next: done
+  - {id: done, kind: return, value: deduct}
+  - {id: insufficient, kind: fail, error: hrm.insufficient-balance}
+```
+
+Expressions use a CEL subset. `cel-go` parses and type-checks them against the IR records, and the compiler emits the equivalent Go expression. Production code does not run a CEL interpreter ([ADR 0004](../adr/0004-cel-expressions-compiled-to-go.md)).
+
+A `call` step binds every field of the leaf input exactly once. Each binding is an expression whose type must equal the field type. The compiler rejects a missing field, an extra field, and a type mismatch. In an expression, `input` is the operation input, and the ID of an earlier `call` step is that step's output.
+
+## Generated layout
+
+The graph profile of Lean Go uses six packages per domain, as proposal 03 specifies. Original Lean Go stays usable without Goraph.
+
+```text
+internal/<domain>/
+	domain/       compiler    records, errors, capability interfaces
+	operations/   compiler    one file per operation, plus leaves_contract.go
+	workflows/    compiler    one pkg/workflow definition and typed API per workflow
+	adapters/     compiler    HTTP and worker adapters (M1)
+	commands/     implementation   one file per command leaf
+	queries/      implementation   one file per query leaf
+internal/external/db/   compiler and sqlc (M1)
+internal/server/        compiler writes wiring, maintainer owns lifecycle
+```
+
+### Allowed imports
+
+`verify-conformance` checks imports against an allowlist that the compiler derives from the profile and the IR. Anything not on the list fails. That is the difference from Lean Go's denylist tables.
+
+| Package | May import from the workspace | May import from outside |
+|---|---|---|
+| `domain` | nothing | `context`, `errors`, `time` |
+| `commands` | `domain`, and `queries` packages that the IR declares as reads | the leaf stdlib allowlist |
+| `queries` | `domain` | the leaf stdlib allowlist |
+| `operations` | `domain`, `commands`, `queries`, `internal/external/db` | `context`, `errors`, `fmt` |
+| `workflows` | `domain`, `operations`, `commands` | `context`, `github.com/tung-dnt/lean-go/pkg/workflow` |
+| `adapters` | `domain`, `operations`, `workflows`, `internal/ui`, `internal/server/paths` | `net/http` and the Lean Go presentation packages |
+| `internal/server` | everything | everything Lean Go allows |
+
+The leaf stdlib allowlist is `errors`, `fmt`, `math`, `slices`, `maps`, `sort`, `strconv`, `strings`, `time`, `unicode`, and `unicode/utf8`. A leaf that imports `net/http`, `database/sql`, `os`, `reflect`, `unsafe`, or any module outside the workspace fails. Leaves that need data receive it as input, or receive a narrow read interface that `domain` declares (M1).
+
+The checker also rejects `init` functions, package-level variables, `go` statements, and `//go:linkname` in leaf packages. A leaf is a function from input to output and nothing else.
+
+## Leaves
+
+`generate` writes a leaf file once, when the file does not exist:
+
+```go
+package commands
+
+import "example.com/hrm/internal/hrm/domain"
+
+// DeductBalance implements hrm.leave.deduct-balance.
+func DeductBalance(in domain.DeductInput) (domain.LeaveBalance, error) {
+	// TODO(goraph): implement hrm.leave.deduct-balance
+	panic("goraph: unimplemented hrm.leave.deduct-balance")
+}
+```
+
+Later runs of `generate` never rewrite or delete a leaf file. When the IR removes a leaf, the report lists the file as an orphan. When the IR changes a leaf signature, the compile of `operations/leaves_contract.go` fails, and `verify-implementation` reports the old and new signature:
+
+```go
+// Code generated by goraph. DO NOT EDIT.
+
+package operations
+
+var (
+	_ func(domain.DeductInput) (domain.LeaveBalance, error) = commands.DeductBalance
+)
+```
+
+`verify-implementation` uses `go/packages` and `go/types`. It fails a leaf when:
+
+- the function is missing or its signature differs from the IR,
+- the exact `TODO(goraph)` comment or the `goraph: unimplemented` panic is still present,
+- the package exports a name that no leaf in the IR declares.
+
+Removing the marker is not proof of an implementation. Acceptance tests prove behavior.
+
+## Operations
+
+The compiler writes each operation as one function. For the approval spec above, the output is:
+
+```go
+// Code generated by goraph. DO NOT EDIT.
+
+package operations
+
+// Approve implements hrm.leave.approve.
+func Approve(ctx context.Context, auth domain.Authorizer, in domain.ApproveInput) (domain.LeaveBalance, error) {
+	if err := auth.Require(ctx, "hrm.leave.approve"); err != nil {
+		return domain.LeaveBalance{}, err
+	}
+	if in.Balance.AvailableDays >= in.Request.RequestedDays {
+		deduct, err := commands.DeductBalance(domain.DeductInput{Balance: in.Balance, Days: in.Request.RequestedDays})
+		if err != nil {
+			return domain.LeaveBalance{}, fmt.Errorf("hrm.leave.approve: deduct: %w", err)
+		}
+		return deduct, nil
+	}
+	return domain.LeaveBalance{}, domain.ErrInsufficientBalance
+}
+```
+
+The balance check, the authorization, and the error mapping are compiler-owned. An agent cannot leave out the balance check, because the agent never writes this file. `generate --check` fails when anybody edits it.
+
+## Workflows
+
+A workflow spec compiles to a `pkg/workflow.Definition` from Lean Go, plus one typed method per event:
+
+| Spec | Generated |
+|---|---|
+| `[*] --> draft` | the initial transition, `From: ""`, `To: "draft"` |
+| idle state `pending` | listed in `Idles` |
+| `pending --> approved: approve` | a transition, and `func (l *Lifecycle) Approve(ctx, id, payload)` that calls `Advance(ctx, id, "approved", payload)` |
+| final state | listed in `Finals` |
+| (implicit) | a `failed` state and one `Never`-guarded edge to it from every non-final state |
+
+The compiler checks, before generation, what `workflow.New` checks at startup. It adds four checks that `workflow.New` does not do. Every state is reachable from the initial state. Every transient state has an outgoing edge. No two edges from one state share an event. No two unguarded edges leave one transient state.
+
+M2 generates the persistence that implements `workflow.Entity`: an idempotent insert, a claim that counts attempts, a compare-and-set transition, and a commit in the same transaction. Nestflow's claim, receipt, and crash test design is the reference for that work.
+
+## Commands
+
+| Command | Does | Exit status 1 when |
+|---|---|---|
+| `goraph validate` | parse, resolve, validate | any spec error |
+| `goraph generate` | write protected files, missing leaves, manifest, lock | any spec error, or a protected path is not writable |
+| `goraph generate --check` | compare the plan with the disk, without writing | any protected file differs, is missing, or exists on disk without being in the plan |
+| `goraph verify-implementation` | leaf checks | any required leaf obligation fails |
+| `goraph verify-conformance` | import, layer, and file checks | any required conformance obligation fails or is unknown |
+| `goraph report --format json\|markdown` | run all checks and print obligations | same as the checks |
+
+`generate --check` reads the disk, not `git`. A protected directory that holds a file outside the plan fails, even when the file is untracked. That closes the gap in Lean Go's `sqlc-verify`, which ignores untracked files.
+
+## Compiler repository
+
+```text
+cmd/goraph/              CLI entry point
+internal/spec/           YAML decoding with source spans
+internal/ir/             IR types and canonical JSON
+internal/compile/        spec to IR: resolve, type-check, graph rules
+internal/expr/           CEL subset to Go expressions
+internal/gen/            IR to an in-memory file plan, go/format
+internal/workspace/      disk access, manifest, lock
+internal/verify/         generate --check, verify-implementation, verify-conformance
+internal/obligation/     obligation model and report formats
+examples/hrm/            sample workspace, used as a golden test
+testdata/reject/<case>/  overlays that make examples/hrm non-conformant
+```
+
+The compiler repository is separate from the workspaces it generates, as proposal 07 requires. `examples/hrm` is a test fixture with its own `go.mod`. It is not a product.
+
+## Quality gates
+
+The compiler repository uses the Lean Go gate set without exceptions: `gofmt`, `go vet`, `golangci-lint` with Lean Go's linters, `go test -race ./...`, `govulncheck`, and `gitleaks`. CI also runs, against `examples/hrm`:
+
+1. `goraph validate`
+2. `goraph generate --check`
+3. `goraph verify-implementation`
+4. `goraph verify-conformance`
+5. `go vet ./...` and `go test -race ./...` inside the workspace
+6. the rejection suite, which applies each `testdata/reject` overlay to a copy of the workspace and asserts the expected obligation fails
+
+Generated files carry the header `// Code generated by goraph. DO NOT EDIT.`. Linters that honor that header skip generated files, as Lean Go already configures for sqlc output. The generated code still compiles, passes `go vet`, and runs under the tests. No existing Lean Go gate is turned off or loosened for generated code.
+
+## Milestones
+
+[`milestones.md`](milestones.md) lists the milestones, their scope, and their exit checks. M0 is the proof of concept for this design.
+
+## Open decisions
+
+| Decision | Owner | Record |
+|---|---|---|
+| YAML as the only authoring source, Mermaid as a generated view | Owner | [ADR 0002](../adr/0002-graph-source-format.md), Proposed |
+| Tag `lean-go` releases, or split `pkg/workflow` into its own module | Owner | [ADR 0006](../adr/0006-reuse-lean-go-runtime.md), consequence |
+| Decimal type and library for money and leave days | Compiler maintainer | M1 |
