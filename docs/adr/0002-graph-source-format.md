@@ -1,6 +1,7 @@
 # ADR 0002: Typed YAML is the only authoring source, and Mermaid is generated
 
-- Status: Proposed. Needs the owner's decision.
+- Status: Accepted
+- Decided by: project owner, 2026-12-01
 - Date: 2026-12-01
 
 ## Context
