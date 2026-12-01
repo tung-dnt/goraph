@@ -345,6 +345,7 @@ M2 generates the persistence that implements `workflow.Entity`: an idempotent in
 
 | Command | Does | Exit status 1 when |
 |---|---|---|
+| `goraph init <module> <dir>` | clone the Lean Go template, rename its module and app name, pin `goraph` as a Go tool, add `just graph` to `check` and CI, and write the empty workspace's `.goraph` files | the directory is not empty, the module path is invalid, or the template no longer has the files and anchors it edits |
 | `goraph validate` | parse, resolve, validate | any spec error |
 | `goraph generate` | write protected files, missing leaves, manifest, lock | any spec error, or a protected path is not writable |
 | `goraph generate --check` | compare the plan with the disk, without writing | any protected file differs, is missing, or exists on disk without being in the plan |

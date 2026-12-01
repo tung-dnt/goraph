@@ -2,7 +2,9 @@
 
 Goraph is a feature-driven, graph-native application compiler for Go. You approve a feature graph. Goraph generates the application structure and control flow as ordinary Go code. People and agents write only leaf functions with fixed signatures. CI rejects code that disagrees with the graph.
 
-Status: M0 is in progress. `validate`, `generate`, `generate --check`, `verify-implementation`, `verify-conformance`, and `report` work on [`examples/hrm`](examples/hrm), and CI runs the rejection suite in [`testdata/reject`](testdata/reject). Workflows are next, once the workflow runtime has moved to its own library.
+Status: M0 is in progress. `init`, `validate`, `generate`, `generate --check`, `verify-implementation`, `verify-conformance`, and `report` work, and CI runs the rejection suite in [`testdata/reject`](testdata/reject) against [`examples/hrm`](examples/hrm). Workflows are next, on [leanflow](https://github.com/tung-dnt/leanflow).
+
+Start a workspace: `go run github.com/tung-dnt/goraph/cmd/goraph@latest init example.com/acme/hrm hrm`.
 
 ## Documents
 
