@@ -101,7 +101,7 @@ func Init(opts Options) (err error) {
 		}
 	}
 	if opts.GoraphVersion != "" {
-		cmd := exec.Command("go", "get", "-tool", "github.com/tung-dnt/goraph/cmd/goraph@"+opts.GoraphVersion)
+		cmd := exec.Command("go", "get", "-tool", "github.com/tung-dnt/goraph/cmd/goraph@"+opts.GoraphVersion) //nolint:gosec // G204: the version is the user's own flag, passed as one argument
 		if _, err := output(tmp, cmd); err != nil {
 			return err
 		}
@@ -114,7 +114,7 @@ func Init(opts Options) (err error) {
 }
 
 func git(dir string, args ...string) (string, error) {
-	return output(dir, exec.Command("git", args...))
+	return output(dir, exec.Command("git", args...)) //nolint:gosec // G204: fixed git verbs; the template URL follows "--"
 }
 
 func output(dir string, cmd *exec.Cmd) (string, error) {
