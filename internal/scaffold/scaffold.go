@@ -72,10 +72,10 @@ func Init(opts Options) (err error) {
 	if opts.Ref != "" {
 		args = append(args, "--branch", opts.Ref)
 	}
-	if _, err := run(parent, "git", append(args, opts.Template, tmp)...); err != nil {
+	if _, err := git(parent, append(args, "--", opts.Template, tmp)...); err != nil {
 		return err
 	}
-	commit, err := run(tmp, "git", "rev-parse", "HEAD")
+	commit, err := git(tmp, "rev-parse", "HEAD")
 	if err != nil {
 		return err
 	}
@@ -83,11 +83,17 @@ func Init(opts Options) (err error) {
 		return err
 	}
 
+	// Every edit goes through root, so a symlink in the template cannot redirect a write outside the workspace.
+	root, err := os.OpenRoot(tmp)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
 	app := appName(opts.Module)
 	steps := []func() error{
-		func() error { return renameModule(tmp, opts.Module) },
-		func() error { return renameApp(tmp, app) },
-		func() error { return addGoraph(tmp, opts, strings.TrimSpace(commit)) },
+		func() error { return renameModule(root, opts.Module) },
+		func() error { return renameApp(root, app) },
+		func() error { return addGoraph(root, opts, strings.TrimSpace(commit)) },
 	}
 	for _, step := range steps {
 		if err := step(); err != nil {
@@ -95,23 +101,27 @@ func Init(opts Options) (err error) {
 		}
 	}
 	if opts.GoraphVersion != "" {
-		if _, err := run(tmp, "go", "get", "-tool", "github.com/tung-dnt/goraph/cmd/goraph@"+opts.GoraphVersion); err != nil {
+		cmd := exec.Command("go", "get", "-tool", "github.com/tung-dnt/goraph/cmd/goraph@"+opts.GoraphVersion)
+		if _, err := output(tmp, cmd); err != nil {
 			return err
 		}
 	}
-	if _, err := run(tmp, "git", "init", "--quiet"); err != nil {
+	if _, err := git(tmp, "init", "--quiet"); err != nil {
 		return err
 	}
 	_ = os.Remove(opts.Dir) // an empty target directory
 	return os.Rename(tmp, opts.Dir)
 }
 
-func run(dir, name string, args ...string) (string, error) {
-	cmd := exec.Command(name, args...)
+func git(dir string, args ...string) (string, error) {
+	return output(dir, exec.Command("git", args...))
+}
+
+func output(dir string, cmd *exec.Cmd) (string, error) {
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return "", fmt.Errorf("%s %s: %w\n%s", name, strings.Join(args, " "), err, out)
+		return "", fmt.Errorf("%s: %w\n%s", strings.Join(cmd.Args, " "), err, out)
 	}
 	return string(out), nil
 }
@@ -132,18 +142,18 @@ func appName(module string) string {
 }
 
 // renameModule rewrites go.mod and every Go import of the template module, then gofmts the changed files.
-func renameModule(root, module string) error {
-	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+func renameModule(root *os.Root, module string) error {
+	return fs.WalkDir(root.FS(), ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() && d.Name() == "node_modules" {
-			return filepath.SkipDir
+			return fs.SkipDir
 		}
-		if d.IsDir() || (d.Name() != "go.mod" && filepath.Ext(path) != ".go") {
+		if !d.Type().IsRegular() || (d.Name() != "go.mod" && filepath.Ext(path) != ".go") {
 			return nil
 		}
-		data, err := os.ReadFile(path)
+		data, err := root.ReadFile(path)
 		if err != nil {
 			return err
 		}
@@ -156,11 +166,11 @@ func renameModule(root, module string) error {
 				return fmt.Errorf("%s: %w", path, err)
 			}
 		}
-		return os.WriteFile(path, out, 0o644)
+		return root.WriteFile(path, out, 0o644)
 	})
 }
 
-func renameApp(root, app string) error {
+func renameApp(root *os.Root, app string) error {
 	for _, rel := range appFiles {
 		if err := edit(root, rel, func(b []byte) ([]byte, error) { return appWord.ReplaceAll(b, []byte(app)), nil }); err != nil {
 			return err
@@ -170,9 +180,8 @@ func renameApp(root, app string) error {
 }
 
 // edit rewrites one template file; a missing file means the template changed, so it fails.
-func edit(root, rel string, fn func([]byte) ([]byte, error)) error {
-	path := filepath.Join(root, filepath.FromSlash(rel))
-	data, err := os.ReadFile(path)
+func edit(root *os.Root, rel string, fn func([]byte) ([]byte, error)) error {
+	data, err := root.ReadFile(rel)
 	if err != nil {
 		return fmt.Errorf("template file %s: %w", rel, err)
 	}
@@ -180,7 +189,7 @@ func edit(root, rel string, fn func([]byte) ([]byte, error)) error {
 	if err != nil {
 		return fmt.Errorf("template file %s: %w", rel, err)
 	}
-	return os.WriteFile(path, out, 0o644)
+	return root.WriteFile(rel, out, 0o644)
 }
 
 const graphRecipe = `
@@ -206,18 +215,17 @@ func insertBefore(anchor, text string) func([]byte) ([]byte, error) {
 	}
 }
 
-func addGoraph(root string, opts Options, commit string) error {
+func addGoraph(root *os.Root, opts Options, commit string) error {
 	files := map[string]string{
-		"goraph.yaml":             fmt.Sprintf("module: %s\ntemplate:\n  url: %s\n  commit: %s\n", opts.Module, opts.Template, commit),
+		"goraph.yaml":             fmt.Sprintf("module: %s\ntemplate:\n  url: %q\n  commit: %s\n", opts.Module, opts.Template, commit),
 		"specs/records/.gitkeep":  "",
 		"specs/features/.gitkeep": "",
 	}
 	for rel, content := range files {
-		path := filepath.Join(root, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		if err := root.MkdirAll(filepath.Dir(rel), 0o755); err != nil {
 			return err
 		}
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		if err := root.WriteFile(rel, []byte(content), 0o644); err != nil {
 			return err
 		}
 	}

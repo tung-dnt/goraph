@@ -66,7 +66,7 @@ func TestInit(t *testing.T) {
 		{"docker-compose.yml", "container_name: hrmapp-postgres"},
 		{".github/workflows/test.yml", "POSTGRES_USER: hrmapp\n    steps:\n    - name: Goraph\n      if: ${{ !cancelled() }}\n      run: just graph\n\n    - name: Lint\n"},
 		{"justfile", "graph:\n    go tool goraph validate\n    go tool goraph report\n\n# Everything CI and a finished task must pass\ncheck: graph lint\n"},
-		{"goraph.yaml", "module: example.com/acme/hrm-app\ntemplate:\n  url: " + tmpl + "\n  commit: "},
+		{"goraph.yaml", "module: example.com/acme/hrm-app\ntemplate:\n  url: \"" + tmpl + "\"\n  commit: "},
 		{".goraph/ir.json", `"module": "example.com/acme/hrm-app"`},
 	}
 	for _, c := range checks {
