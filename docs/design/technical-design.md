@@ -157,7 +157,7 @@ Version 1 processing graphs must be trees. Every step except the entry has one p
 
 ### Diagnostics
 
-Every check produces diagnostics in the one model of [ADR 0011](../adr/0011-diagnostic-model.md) (`internal/diag`, [`schemas/diagnostic.schema.json`](../../schemas/diagnostic.schema.json)). There is no check that only prints text. Each diagnostic names a rule from the registry (`internal/rules/catalog`), for example `GRF-003` for a leaf signature, with `location.symbol` set to the graph node (`hrm.leave.deduct-balance`). Conformance checks emit one PASS per node they checked, so a report shows what was verified as well as what failed.
+Every check produces diagnostics in the one model of [ADR 0011](../adr/0011-diagnostic-model.md) (`internal/diag`, [`schemas/diagnostic.schema.json`](../../schemas/diagnostic.schema.json)). There is no check that only prints text. Each diagnostic names a rule from the registry (`internal/rules/catalog`), for example `GRF-003` for a leaf signature, with `location.symbol` set to the graph node (`hrm.leave.deduct-balance`). The compiler's checks emit one PASS per node they checked, so a report shows what was verified as well as what failed. The architecture check, which `verify-conformance` and `report` run, is `goraph arch check`: it names a package or a function as the symbol (`internal/hrm/commands`, `internal/hrm/commands.DeductBalance`), and it reports its findings and one validator record, `goraph-arch`, instead of a PASS per node.
 
 `goraph report` prints diagnostics as JSON or Markdown. Exit codes follow [ADR 0012](../adr/0012-exit-codes-and-statuses.md): 1 when a required diagnostic is `FAIL` or `UNKNOWN`, 3 when a validator could not run.
 
@@ -229,7 +229,7 @@ internal/server/        compiler writes wiring, maintainer owns lifecycle
 
 ### Allowed imports
 
-`verify-conformance` checks imports against an allowlist that the compiler derives from the profile and the IR. Anything not on the list fails. That is the difference from Lean Go's denylist tables.
+`verify-conformance` and `report` judge every import by the architecture policy in `.goraph/architecture.yaml`. `generate` writes that file as a protected file: it extends the `goraph-native` profile, which holds the layers and their allowlists (`internal/arch/profiles/goraph-native.yaml`), and lists the domain of the IR, so the compiler holds no list of folders or imports. Anything not on a layer's list fails. That is the difference from Lean Go's denylist tables.
 
 | Package | May import from the workspace | May import from outside |
 |---|---|---|
@@ -243,7 +243,7 @@ internal/server/        compiler writes wiring, maintainer owns lifecycle
 
 The leaf stdlib allowlist is `errors`, `fmt`, `math`, `slices`, `maps`, `sort`, `strconv`, `strings`, `time`, `unicode`, and `unicode/utf8`. A leaf that imports `net/http`, `database/sql`, `os`, `reflect`, `unsafe`, or any module outside the workspace fails. Leaves that need data receive it as input, or receive a narrow read interface that `domain` declares (M1).
 
-The checker also rejects `init` functions, package-level variables, `go` statements, and `//go:linkname` in leaf packages. A leaf is a function from input to output and nothing else.
+The leaf checks reject `init` functions, package-level variables, and `//go:linkname` in leaf packages (ARC-021, CON-008). The architecture check rejects `go` statements (CON-002) and every other effect that a layer does not list (ARC-005, ARC-014), in every layer. A leaf is a function from input to output and nothing else.
 
 ## Leaves
 
@@ -330,10 +330,10 @@ M2 generates the persistence that implements `workflow.Entity`: an idempotent in
 |---|---|---|
 | `goraph init <module> <dir>` | clone the Lean Go template, rename its module and app name, pin `goraph` as a Go tool, add `just graph` to `check` and CI, and write the empty workspace's `.goraph` files | the directory is not empty, the module path is invalid, or the template no longer has the files and anchors it edits |
 | `goraph validate` | parse, resolve, validate | any spec error |
-| `goraph generate` | write protected files, missing leaves, manifest, lock | any spec error, or a protected path is not writable |
+| `goraph generate` | write protected files (the architecture policy among them), missing leaves, manifest, lock | any spec error, or a protected path is not writable |
 | `goraph generate --check` | compare the plan with the disk, without writing | any protected file differs, is missing, or exists on disk without being in the plan |
 | `goraph verify-implementation` | leaf checks (GRF-002, GRF-003, ARC-020, ARC-022) | any required leaf diagnostic fails |
-| `goraph verify-conformance` | import, purity, and acceptance checks (ARC-002, ARC-021, CON-002, CON-008, GRF-007) | any required diagnostic fails or is unknown |
+| `goraph verify-conformance` | architecture check (ARC-002, CON-002, and the other `arch` rules), purity (ARC-021, CON-008), and acceptance checks (GRF-007) | any required diagnostic fails or is unknown |
 | `goraph report --format json\|markdown` | run all checks and print diagnostics | same as the checks |
 
 `generate --check` reads the disk, not `git`. A protected directory that holds a file outside the plan fails, even when the file is untracked. That closes the gap in Lean Go's `sqlc-verify`, which ignores untracked files.

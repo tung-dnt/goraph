@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tung-dnt/goraph/internal/arch"
 	"github.com/tung-dnt/goraph/internal/diag"
 	"github.com/tung-dnt/goraph/internal/rules"
 	"github.com/tung-dnt/goraph/internal/schematest"
@@ -119,11 +120,15 @@ func TestExampleConforms(t *testing.T) {
 		}
 		passed[d.RuleID] = true
 	}
-	// Every conformance rule runs on the example and says so.
-	for _, id := range []string{"ARC-002", "ARC-020", "ARC-021", "ARC-022", "CON-002", "CON-008", "GRF-002", "GRF-003", "GRF-007", "GRF-009"} {
+	// The compiler's own checks say so with a PASS per node. ARC-002 and CON-002 are judged by arch, which reports
+	// findings and one validator record, not a PASS per node.
+	for _, id := range []string{"ARC-020", "ARC-021", "ARC-022", "CON-008", "GRF-002", "GRF-003", "GRF-007", "GRF-009"} {
 		if !passed[id] {
 			t.Errorf("report has no PASS for %s", id)
 		}
+	}
+	if !slices.ContainsFunc(rep.Validators, func(v diag.Validator) bool { return v.ID == "goraph-arch" && v.Status == diag.Pass }) {
+		t.Errorf("report has no passing goraph-arch validator, which judges ARC-002 and CON-002: %+v", rep.Validators)
 	}
 }
 
@@ -131,21 +136,47 @@ func TestExampleConforms(t *testing.T) {
 func TestRepeatedEvidenceStaysDistinct(t *testing.T) {
 	dir := fullCopy(t)
 	leaf := "package commands\n\nimport \"example.com/hrm/internal/hrm/domain\"\n\n" +
+		"var a = 1\nvar b = 2\n\n" +
 		"// DeductBalance implements hrm.leave.deduct-balance.\n" +
-		"func DeductBalance(in domain.DeductInput) (domain.LeaveBalance, error) {\n\tgo func() {}()\n\tgo func() {}()\n\treturn in.Balance, nil\n}\n"
+		"func DeductBalance(in domain.DeductInput) (domain.LeaveBalance, error) {\n\treturn in.Balance, nil\n}\n"
 	if err := os.WriteFile(filepath.Join(dir, "internal/hrm/commands/deduct_balance.go"), []byte(leaf), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	_, rep := jsonReport(t, dir)
 	var lines []int
 	for _, d := range rep.Diagnostics {
-		if d.RuleID == "CON-002" && d.Status == diag.Fail {
+		if d.RuleID == "CON-008" && d.Status == diag.Fail {
 			lines = append(lines, d.Location.Line)
 		}
 	}
-	if !slices.Equal(lines, []int{7, 8}) {
-		t.Fatalf("CON-002 findings at lines %v, want [7 8]", lines)
+	if !slices.Equal(lines, []int{5, 6}) {
+		t.Fatalf("CON-008 findings at lines %v, want [5 6]", lines)
 	}
+}
+
+// The architecture check needs the policy that generate writes, and a failure of its tools is as visible in the
+// Markdown report as it is in the JSON one.
+func TestArchitectureCheckProblemsAreSaid(t *testing.T) {
+	t.Run("missing policy", func(t *testing.T) {
+		dir := fullCopy(t)
+		if err := os.Remove(filepath.Join(dir, filepath.FromSlash(arch.File))); err != nil {
+			t.Fatal(err)
+		}
+		code, out := goraph(t, "-C", dir, "verify-conformance")
+		if code != diag.ExitConfig || !strings.Contains(out, arch.File+" is missing; run goraph generate") {
+			t.Fatalf("exit %d, want %d and a request to run generate in\n%s", code, diag.ExitConfig, out)
+		}
+	})
+	t.Run("go list fails", func(t *testing.T) {
+		dir := fullCopy(t)
+		if err := os.WriteFile(filepath.Join(dir, "internal/hrm/domain/domain.go"), []byte("package domain\n\nimport (\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		code, out := goraph(t, "-C", dir, "report")
+		if code != diag.ExitValidator || !strings.Contains(out, "Validator `goraph-arch`: ERROR") {
+			t.Fatalf("exit %d, want %d and the failed validator in\n%s", code, diag.ExitValidator, out)
+		}
+	})
 }
 
 func TestGenerateIsDeterministic(t *testing.T) {

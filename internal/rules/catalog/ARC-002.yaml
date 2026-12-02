@@ -3,15 +3,15 @@ name: forbidden-import
 category: architecture
 severity: error
 status: implemented
-detector: {engine: goraph-graph, analyzer: import-allowlist}
+detector: {engine: goraph-graph, analyzer: arch-policy}
 execution: {tiers: [commit, ci]}
 remediation: {strategy: agent, guidance: "Remove the import; a leaf receives what it needs as input."}
 limitations:
-  - The conformance check applies the goraph-native allowlist hardcoded in internal/verify. goraph arch check judges any Go module by the layers of .goraph/architecture.yaml or a profile (fixtures under testdata/arch/ARC-002).
-  - arch check reads the files of the host platform's default build, tests excluded; an import in a file that build constraints exclude is not seen.
+  - goraph arch check is the one detector. It judges every import of every package of the module by the layers of .goraph/architecture.yaml, or of a built-in profile. A Goraph workspace has the goraph-native policy that goraph generate writes from the IR, and verify-conformance and report run the check with it; nothing in the compiler holds a list of folders or imports.
+  - arch check reads the files of the host platform's default build, tests excluded; an import in a file that build constraints exclude is not seen. A leaf file that is missing has no imports to judge, so GRF-002 and GRF-003 fail it.
 exceptions: {allowed: true, approval_required: true, expiration_required: true}
 fixtures:
-  positive: testdata/reject/forbidden-import
-  negative: examples/hrm
-  boundary: testdata/reject/layer-import
-  false_positive: testdata/reject/allowed-stdlib-import
+  positive: testdata/arch/ARC-002/positive
+  negative: testdata/arch/ARC-002/negative
+  boundary: testdata/arch/ARC-002/boundary
+  false_positive: testdata/arch/ARC-002/false_positive

@@ -21,7 +21,7 @@ Status: proposed, 2026-12-01. Each milestone ends with exit checks that a review
 	- one command leaf, `hrm.leave.deduct-balance`,
 	- one operation, `hrm.leave.approve`, with the steps authorize, condition, call, return, and fail,
 	- one workflow, `hrm.leave.lifecycle`, with the states draft, pending, approved, and rejected.
-3. Generate the profile packages `domain`, `operations`, `workflows`, and `commands`, plus `.goraph/ownership.json`, `.goraph/generation.lock`, `.goraph/ir.json`, and one `.mmd` file per operation and workflow.
+3. Generate the profile packages `domain`, `operations`, `workflows`, and `commands`, plus `.goraph/architecture.yaml`, `.goraph/ownership.json`, `.goraph/generation.lock`, `.goraph/ir.json`, and one `.mmd` file per operation and workflow.
 4. Implement the leaf by hand, in place of the implementation agent.
 5. Write acceptance tests for the two scenarios in proposal 06: a valid approval leaves 7 of 10 days, and an approval with 2 available days fails with `ErrInsufficientBalance` and changes nothing.
 6. Build the workflow with leanflow's `workflow.New` in a test, with an in-memory store that lives in the test file.
@@ -31,18 +31,19 @@ Out of scope for M0: PostgreSQL, sqlc, HTTP adapters, transactions, the outbox, 
 
 ### Rejection suite
 
-Each case is an overlay in `testdata/reject/<case>/`, applied to a copy of `examples/hrm`. The suite asserts that exactly the named rule fails for the named node and that no other required diagnostic changes status. V1 of the [validation plan](../validation/plan.md) renamed the checks to registry rule IDs and added boundary and false-positive cases for every rule; `testdata/reject/*/expect` is the full list.
+Each case is an overlay in `testdata/reject/<case>/`, applied to a copy of `examples/hrm`. The suite asserts that exactly the named rule fails for the named node and that no other required diagnostic changes status. The architecture check (ARC-002, CON-002) names a package or a function, such as `internal/hrm/commands`, instead of a graph node. V1 of the [validation plan](../validation/plan.md) renamed the checks to registry rule IDs and added boundary and false-positive cases for every rule; `testdata/reject/*/expect` is the full list.
 
 | Case | Change | Expected failure |
 |---|---|---|
 | `placeholder-left` | The leaf still has the TODO comment and panic. | `GRF-002 hrm.leave.deduct-balance` |
 | `signature-mismatch` | The leaf returns `int` instead of `domain.LeaveBalance`. | `GRF-003 hrm.leave.deduct-balance`, and `go build` fails |
-| `forbidden-import` | The leaf imports `net/http`. | `ARC-002 hrm.leave.deduct-balance` |
-| `layer-import` | The leaf imports `operations`. | `ARC-002 hrm.leave.deduct-balance` |
+| `forbidden-import` | The leaf imports `net/http`. | `ARC-002 internal/hrm/commands` |
+| `layer-import` | The leaf imports `operations`. | `ARC-002 internal/hrm/commands` |
 | `undeclared-export` | The leaf package exports a function that the IR does not declare. | `ARC-020 internal/hrm/commands`, and the advisory `ARC-022` for the orphaned file |
 | `package-state` | The leaf package declares a package-level variable. | `CON-008 hrm.leave.deduct-balance` |
 | `protected-edit` | Somebody deletes the balance check from `operations/approve.go`. | `GRF-009 hrm.leave.approve` |
 | `protected-extra-file` | Somebody adds an untracked file to `operations/`. | `GRF-009 internal/hrm/operations` |
+| `protected-policy` | Somebody lets the commands layer start goroutines in `.goraph/architecture.yaml`. | `GRF-009 .goraph/architecture.yaml` |
 | `wrong-arithmetic` | The leaf adds the days instead of subtracting them. | The acceptance test `TestApprove_ValidApproval` fails |
 | `invalid-spec` | The operation's condition refers to an unknown field. | `goraph validate` reports the field and its line |
 

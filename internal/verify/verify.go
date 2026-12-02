@@ -26,9 +26,6 @@ import (
 	"github.com/tung-dnt/goraph/internal/rules"
 )
 
-// leafStd is the standard library a leaf may import.
-var leafStd = []string{"errors", "fmt", "maps", "math", "slices", "sort", "strconv", "strings", "time", "unicode", "unicode/utf8"}
-
 type source struct {
 	path string // slash-separated, relative to the workspace root
 	file *ast.File
@@ -80,7 +77,7 @@ func (l layout) leafPath(leaf ir.Leaf) string {
 
 // evidence is one piece of failing source.
 type evidence struct {
-	rule string // set only by impurities, whose findings belong to three rules
+	rule string // set only by impurities, whose findings belong to two rules
 	path string
 	line int
 	msg  string
@@ -313,28 +310,14 @@ func sortEvidence(es []evidence) {
 	})
 }
 
-// allowed returns the import allowlist of one profile package.
-func (l layout) allowed(pkg string) []string {
-	switch pkg {
-	case "domain":
-		return []string{"context", "errors", "time"}
-	case "operations":
-		return []string{"context", "errors", "fmt", l.importPath("domain"), l.importPath("commands"), l.importPath("queries")}
-	case "commands", "queries":
-		return append(slices.Clone(leafStd), l.importPath("domain"))
-	}
-	return nil
-}
-
 // purity lists the rules a leaf package's files are checked against, with what a PASS of each says.
 var purity = []struct{ rule, ok string }{
 	{"ARC-021", "no init function or //go:linkname"},
-	{"CON-002", "starts no goroutine"},
 	{"CON-008", "declares no package-level variable"},
 }
 
-// Conformance checks imports against the profile allowlists (ARC-002), leaf purity (ARC-021, CON-002,
-// CON-008), and acceptance files (GRF-007).
+// Conformance checks leaf purity (ARC-021, CON-008) and acceptance files (GRF-007). Imports (ARC-002) and
+// goroutines (CON-002) are judged by internal/arch, from the workspace's architecture policy, not here.
 func Conformance(root string, p *ir.Program) ([]diag.Diagnostic, error) {
 	if len(p.Features) == 0 {
 		return nil, nil
@@ -349,49 +332,23 @@ func Conformance(root string, p *ir.Program) ([]diag.Diagnostic, error) {
 	for _, leaf := range p.Leaves {
 		leafOf[l.leafPath(leaf)] = leaf.ID
 	}
-	imports := map[string][]evidence{}
 	pure := map[string][]evidence{}
 	at := map[string]string{} // node -> where its PASS points: the leaf file, or the package directory
-	for _, pkg := range []string{"domain", "operations", "commands", "queries"} {
+	for _, pkg := range []string{"commands", "queries"} {
 		files, err := pkgFiles(root, l.dir(pkg))
 		if err != nil {
 			return nil, err
 		}
-		allow := l.allowed(pkg)
-		leafPackage := pkg == "commands" || pkg == "queries"
 		for _, s := range files {
 			node, file := l.dir(pkg), l.dir(pkg)
 			if id, ok := leafOf[s.path]; ok {
 				node, file = string(id), s.path
 			}
-			if _, seen := imports[node]; !seen {
-				imports[node], at[node] = nil, file
-				if leafPackage {
-					pure[node] = nil
-				}
-			}
-			for _, im := range s.file.Imports {
-				path, _ := strconv.Unquote(im.Path.Value)
-				if !slices.Contains(allow, path) {
-					imports[node] = append(imports[node], ev(s, im.Pos(), pkg+" may not import "+path))
-				}
-			}
-			if leafPackage {
-				pure[node] = append(pure[node], impurities(s)...)
-			}
+			pure[node] = append(pure[node], impurities(s)...)
+			at[node] = file
 		}
 	}
-	for _, leaf := range p.Leaves {
-		node := string(leaf.ID)
-		if _, ok := imports[node]; !ok { // a missing leaf fails here, and was not read, so purity has no verdict for it
-			at[node] = l.leafPath(leaf)
-			imports[node] = []evidence{{path: at[node], msg: "missing; run goraph generate"}}
-		}
-	}
-	for node, es := range imports {
-		v.check("ARC-002", node, at[node], "imports are on the allowlist", es)
-	}
-	for node, es := range pure {
+	for node, es := range pure { // a missing leaf was not read, so purity has no verdict for it: GRF-002 and GRF-003 fail it
 		for _, r := range purity {
 			v.check(r.rule, node, at[node], r.ok, slices.DeleteFunc(slices.Clone(es), func(e evidence) bool { return e.rule != r.rule }))
 		}
@@ -412,8 +369,7 @@ func Conformance(root string, p *ir.Program) ([]diag.Diagnostic, error) {
 	return v.out, nil
 }
 
-// impurities finds init functions and linkname directives (ARC-021), goroutines (CON-002), and
-// package-level variables (CON-008).
+// impurities finds init functions and linkname directives (ARC-021), and package-level variables (CON-008).
 func impurities(s source) []evidence {
 	var out []evidence
 	add := func(rule string, p token.Pos, msg string) {
@@ -433,12 +389,6 @@ func impurities(s source) []evidence {
 			}
 		}
 	}
-	ast.Inspect(s.file, func(n ast.Node) bool {
-		if g, ok := n.(*ast.GoStmt); ok {
-			add("CON-002", g.Pos(), "starts a goroutine")
-		}
-		return true
-	})
 	for _, cg := range s.file.Comments {
 		for _, c := range cg.List {
 			if strings.HasPrefix(c.Text, "//go:linkname") {

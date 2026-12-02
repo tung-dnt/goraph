@@ -1,0 +1,9 @@
+version: 1
+extends: goraph-native
+domains:
+  hrm: []
+layers:
+  commands:
+    match: ["internal/{domain}/commands"]
+    allow_imports: [stdlib, self.domain, self.queries]
+    capabilities: {concurrency.spawn: allow}

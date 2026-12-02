@@ -88,3 +88,13 @@ Accepted by the lead on 2026-12-02, after review of unit 1:
 - A layer without a `capabilities` key denies every capability, as the schema says.
 
 Open, for the owner: unresolved function values are UNKNOWN (497 of 1262 findings on x/tools under one catch-all layer, none on Lean Go); `time.AfterFunc`, `context.AfterFunc` and `sync.WaitGroup.Go` are not bound as spawns (Lean Go's `pkg/middleware/timeout.go` uses `time.AfterFunc`).
+
+## Unit 2: conformance on architecture policy
+
+Accepted by the lead on 2026-12-02:
+
+- `goraph generate` writes `.goraph/architecture.yaml` (extends `goraph-native`, the IR's domains) as a compiler-owned file, and `verify-conformance` and `report` run `arch check` with it. ARC-002 and CON-002 come only from `internal/arch`; `internal/verify` keeps leaf placement, signatures, placeholders, ownership, package state (CON-008) and ARC-021. Rejected: building the policy in memory, because standalone `arch check` and CI would not see the same file.
+- ARC-002 findings name the importing package and CON-002 findings the function holding the `go` statement, not the graph node; the reject expects changed accordingly.
+- The `.goraph` directory itself is shared with guard, so only its subdirectories are protected against extra files (reject case `guard-config-shared`).
+
+Open, for the owner: a compiler-owned policy leaves a workspace nowhere to add bindings, `delegate_to` or excludes (likely a `goraph.yaml` section that `generate` merges); and a `goraph init` workspace with a feature now fails ARC-016 on Lean Go's template packages until ADR 0013's Lean Go change lands.

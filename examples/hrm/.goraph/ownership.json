@@ -2,6 +2,11 @@
 	"schema": "goraph.ownership/v1",
 	"files": [
 		{
+			"path": ".goraph/architecture.yaml",
+			"owner": "compiler",
+			"sha256": "7f5e09fd6c331c6f2b96807fb5600133ac0df7f910e19f178292d4ac4b132f8e"
+		},
+		{
 			"path": ".goraph/diagrams/hrm.leave.approve.mmd",
 			"owner": "compiler",
 			"sha256": "081d2b091917072023918f9fec3219cc286d5e1e53231c0fc6ee8ab6c2802747"

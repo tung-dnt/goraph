@@ -1,1 +1,1 @@
-fail CON-002 hrm.leave.deduct-balance
+fail CON-002 internal/hrm/commands.DeductBalance

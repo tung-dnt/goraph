@@ -1,5 +1,4 @@
 delete internal/hrm/commands/deduct_balance.go
-fail ARC-002 hrm.leave.deduct-balance
 fail GRF-002 hrm.leave.deduct-balance
 fail GRF-003 hrm.leave.deduct-balance
 build

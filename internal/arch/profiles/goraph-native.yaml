@@ -1,6 +1,7 @@
 # goraph-native: the layout of proposal v3 section 5, with the import edges of its diagram, for what the compiler
-# generates. The import allowlists of domain, operations, commands and queries are those of internal/verify, except
-# that commands may import queries, as the diagram says.
+# generates. goraph generate writes .goraph/architecture.yaml, which extends this profile with the domains of the IR,
+# and verify-conformance and report judge the workspace by it: the import allowlists of domain, operations, commands
+# and queries live here, and nowhere in the compiler. Commands may import queries, as the diagram says.
 #
 # A repository extends this profile and lists its domains, each with the domains it may import:
 #

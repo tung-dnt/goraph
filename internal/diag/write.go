@@ -55,7 +55,7 @@ func WriteTerminal(w io.Writer, r *Report) error {
 	return err
 }
 
-// WriteMarkdown prints a summary line and one table row per diagnostic.
+// WriteMarkdown prints a summary line, one line per validator, and one table row per diagnostic.
 func WriteMarkdown(w io.Writer, r *Report) error {
 	counts := map[Status]int{}
 	for _, d := range r.Diagnostics {
@@ -64,6 +64,16 @@ func WriteMarkdown(w io.Writer, r *Report) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Goraph diagnostics\n\n%d PASS, %d FAIL, %d UNKNOWN, %d ERROR. Verified rules are not proof that the program is correct.\n\n",
 		counts[Pass], counts[Fail], counts[Unknown], counts[Error])
+	for _, v := range r.Validators {
+		fmt.Fprintf(&b, "- Validator `%s`: %s", v.ID, v.Status)
+		if v.Message != "" {
+			b.WriteString(", " + strings.Join(strings.Fields(v.Message), " "))
+		}
+		b.WriteString("\n")
+	}
+	if len(r.Validators) > 0 {
+		b.WriteString("\n")
+	}
 	b.WriteString("| Status | Rule | Severity | Location | Message |\n|---|---|---|---|---|\n")
 	for _, d := range r.Diagnostics {
 		fmt.Fprintf(&b, "| %s | %s | %s | `%s` | %s |\n", d.Status, d.RuleID, d.Severity, where(d), strings.ReplaceAll(d.Message, "|", `\|`))
