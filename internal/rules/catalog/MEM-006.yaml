@@ -1,0 +1,17 @@
+id: MEM-006
+name: unclosed-http-body
+category: memory
+severity: error
+status: implemented
+detector: {engine: golangci-lint, analyzer: bodyclose}
+execution: {tiers: [commit, ci]}
+remediation: {strategy: agent, guidance: "Close resp.Body on every path once the error is checked, usually with defer resp.Body.Close() right after it."}
+limitations:
+  - "Requires bodyclose enabled in the repository's golangci-lint configuration; it is not a default linter and Goraph never edits that configuration. Without it the rule reports nothing, and it is not required by go-standard."
+  - "A response that the function returns is not reported: the caller owns the body and is not followed."
+exceptions: {allowed: true, approval_required: true, expiration_required: true}
+fixtures:
+  positive: testdata/guard/module/mem006/positive.go
+  negative: testdata/guard/module/mem006/negative.go
+  boundary: testdata/guard/module/mem006/boundary.go
+  false_positive: testdata/guard/module/mem006/false_positive.go

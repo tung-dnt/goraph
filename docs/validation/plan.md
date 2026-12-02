@@ -43,6 +43,8 @@ Exit checks for V1:
 | V7 | 7 | Conformance on the diagnostic model: GRF rules, traceability | The existing rejection suite passes on GRF rule IDs; wrong leaf behavior fails acceptance |
 | V8 | 8 | Justified SSA, affected analysis, contracts (oasdiff, buf), performance (benchstat) | Measured, conservative scope |
 
+Done: V1 to V4. V4 (2026-12-02) also brought V5's tier selection forward: `guard check` defaults to `--tier commit` (static validators), and `--tier ci` adds `go test -race -json`, whose non-race failures are QUA-012. Goraph's own CI runs `guard check --tier ci` in place of a separate `go test -race` step. Per-rule tier overrides stay in V5.
+
 ## Decisions still open
 
 | Decision | Owner | Record |

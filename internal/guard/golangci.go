@@ -40,15 +40,9 @@ type toolsLock struct {
 // golangciCommand resolves golangci-lint: the module's tool directive, then tools.lock, then the built-in pin.
 // It never looks at PATH. The returned version is "go.mod tool" when the module pins it.
 func golangciCommand(ctx context.Context, root string, cfg *Config) (argv []string, version string, err error) {
-	modCmd := exec.CommandContext(ctx, "go", "mod", "edit", "-json")
-	modCmd.Dir = root
-	out, err := modCmd.Output()
+	mod, err := readGoMod(ctx, root)
 	if err != nil {
-		return nil, "", configErr("go mod edit -json in %s: %v", root, err)
-	}
-	var mod struct{ Tool []struct{ Path string } }
-	if err := json.Unmarshal(out, &mod); err != nil {
-		return nil, "", err
+		return nil, "", &ConfigError{err.Error()}
 	}
 	if slices.ContainsFunc(mod.Tool, func(t struct{ Path string }) bool { return t.Path == golangciModule }) {
 		return []string{"go", "tool", "golangci-lint"}, "go.mod tool", nil
@@ -168,25 +162,32 @@ func runGolangci(ctx context.Context, root string, cfg *Config, reg *rules.Regis
 		if text == "" {
 			text = is.Text
 		}
-		d := diag.Diagnostic{
-			RuleID:      rule.ID,
-			Severity:    sev,
-			Status:      diag.Fail,
-			Message:     is.Text + " (" + is.FromLinter + ")",
-			Location:    &diag.Location{File: file, Line: is.Pos.Line, Column: is.Pos.Column, Symbol: symbol},
-			Capability:  rule.Capability,
-			Evidence:    &diag.Evidence{Detector: "golangci-lint/" + is.FromLinter},
-			Fingerprint: diag.Fingerprint(rule.ID, file, symbol, text),
-		}
-		if rule.Remediation != nil {
-			d.Remediation = &diag.Remediation{Strategy: rule.Remediation.Strategy, Instruction: rule.Remediation.Guidance}
-		}
+		rep.Add(finding(rule, sev, is.Text+" ("+is.FromLinter+")",
+			&diag.Location{File: file, Line: is.Pos.Line, Column: is.Pos.Column, Symbol: symbol},
+			"golangci-lint/"+is.FromLinter, diag.Fingerprint(rule.ID, file, symbol, text)))
 		if sev == diag.SevError {
 			v.Status = diag.Fail
 		}
-		rep.Add(d)
 	}
 	return nil
+}
+
+// finding is a failing diagnostic of rule, carrying the rule's capability and remediation.
+func finding(rule rules.Rule, sev diag.Severity, message string, loc *diag.Location, detector, fingerprint string) diag.Diagnostic {
+	d := diag.Diagnostic{
+		RuleID:      rule.ID,
+		Severity:    sev,
+		Status:      diag.Fail,
+		Message:     message,
+		Location:    loc,
+		Capability:  rule.Capability,
+		Evidence:    &diag.Evidence{Detector: detector},
+		Fingerprint: fingerprint,
+	}
+	if rule.Remediation != nil {
+		d.Remediation = &diag.Remediation{Strategy: rule.Remediation.Strategy, Instruction: rule.Remediation.Guidance}
+	}
+	return d
 }
 
 func tail(s string) string {

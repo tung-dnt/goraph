@@ -1,0 +1,17 @@
+id: MEM-008
+name: unchecked-rows-error
+category: memory
+severity: error
+status: implemented
+detector: {engine: golangci-lint, analyzer: rowserrcheck}
+execution: {tiers: [commit, ci]}
+remediation: {strategy: agent, guidance: "Check rows.Err() after the rows.Next loop and return it."}
+limitations:
+  - "Requires rowserrcheck enabled in the repository's golangci-lint configuration; it is not a default linter and Goraph never edits that configuration. Without it the rule reports nothing, and it is not required by go-standard."
+  - "Verified on database/sql rows. Rows that the function returns without iterating them are not reported, and QueryRow reports its error from Scan."
+exceptions: {allowed: true, approval_required: true, expiration_required: true}
+fixtures:
+  positive: testdata/guard/module/mem008/positive.go
+  negative: testdata/guard/module/mem008/negative.go
+  boundary: testdata/guard/module/mem008/boundary.go
+  false_positive: testdata/guard/module/mem008/false_positive.go

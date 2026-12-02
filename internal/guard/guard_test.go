@@ -18,14 +18,16 @@ import (
 
 const fixture = "../../testdata/guard/module"
 
-func copyFixture(t *testing.T) string {
+func copyModule(t *testing.T, src string) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "module")
-	if err := os.CopyFS(dir, os.DirFS(fixture)); err != nil {
+	if err := os.CopyFS(dir, os.DirFS(src)); err != nil {
 		t.Fatal(err)
 	}
 	return dir
 }
+
+func copyFixture(t *testing.T) string { return copyModule(t, fixture) }
 
 func write(t *testing.T, path, content string) {
 	t.Helper()
@@ -37,9 +39,11 @@ func write(t *testing.T, path, content string) {
 	}
 }
 
-func check(t *testing.T, dir string) *diag.Report {
+func check(t *testing.T, dir string) *diag.Report { return checkTier(t, dir, "") }
+
+func checkTier(t *testing.T, dir, tier string) *diag.Report {
 	t.Helper()
-	rep, err := Check(context.Background(), dir, "test")
+	rep, err := Check(context.Background(), dir, "test", Options{Tier: tier})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,10 +60,23 @@ func failing(rep *diag.Report) map[string]string {
 	return got
 }
 
+// positives are the fixture files that fail, by the rule that reports each.
+var positives = map[string]string{
+	"qua000/positive.go": "QUA-000", "qua002/positive.go": "QUA-002", "con006/positive.go": "CON-006",
+	"mem006/positive.go": "MEM-006", "mem007/positive.go": "MEM-007", "mem008/positive.go": "MEM-008",
+	"ctx001/positive.go": "CTX-001", "ctx002/positive.go": "CTX-002",
+}
+
+func without(file string) map[string]string {
+	m := maps.Clone(positives)
+	delete(m, file)
+	return m
+}
+
 // TestFixtureModule runs every rule's four fixtures: only the positive ones fail, each under its rule.
 func TestFixtureModule(t *testing.T) {
 	rep := check(t, fixture)
-	want := map[string]string{"qua000/positive.go": "QUA-000", "qua002/positive.go": "QUA-002", "con006/positive.go": "CON-006"}
+	want := positives
 	if got := failing(rep); !maps.Equal(got, want) {
 		t.Fatalf("failing files %v, want %v", got, want)
 	}
@@ -86,7 +103,9 @@ func TestFixtureModule(t *testing.T) {
 func fingerprints(rep *diag.Report) map[string]int {
 	out := map[string]int{}
 	for _, d := range rep.Diagnostics {
-		out[d.Fingerprint] = d.Location.Line
+		if d.Location != nil {
+			out[d.Fingerprint] = d.Location.Line
+		}
 	}
 	return out
 }
@@ -94,7 +113,7 @@ func fingerprints(rep *diag.Report) map[string]int {
 func TestFingerprintsSurviveLineMoves(t *testing.T) {
 	before := fingerprints(check(t, fixture))
 	dir := copyFixture(t)
-	for _, f := range []string{"qua000/positive.go", "qua002/positive.go", "con006/positive.go"} {
+	for f := range positives {
 		p := filepath.Join(dir, f)
 		src, err := os.ReadFile(p)
 		if err != nil {
@@ -137,15 +156,16 @@ func TestConfiguration(t *testing.T) {
 		{name: "later-key", yaml: "version: 1\nprofiles: [go-standard]\nbaseline: {mode: no-new-violations}\n", wantErr: "baseline (V5) is not supported"},
 		{name: "unknown-rule", yaml: "version: 1\nprofiles: [go-standard]\nrules: {QUA-999: {enabled: false}}\n", wantErr: "unknown rule QUA-999"},
 		{name: "disable-rule", yaml: "version: 1\nprofiles: [go-standard]\nrules: {QUA-002: {enabled: false}}\n",
-			wantFail: map[string]string{"qua000/positive.go": "QUA-000", "con006/positive.go": "CON-006"}, wantExit: 1},
-		{name: "lower-severity", yaml: "version: 1\nprofiles: [go-standard]\nrules: {QUA-000: {severity: warning}, QUA-002: {severity: warning}, CON-006: {severity: info}}\n",
-			wantFail: map[string]string{"qua000/positive.go": "QUA-000", "qua002/positive.go": "QUA-002", "con006/positive.go": "CON-006"}, wantExit: 0},
+			wantFail: without("qua002/positive.go"), wantExit: 1},
+		{name: "lower-severity", yaml: "version: 1\nprofiles: [go-standard]\nrules: {QUA-000: {severity: warning}, QUA-002: {severity: warning}, CON-006: {severity: info}, MEM-006: {severity: warning}, MEM-007: {severity: warning}, MEM-008: {severity: warning}, CTX-001: {severity: warning}, CTX-002: {severity: warning}}\n",
+			wantFail: positives, wantExit: 0},
+		{name: "rule-tiers", yaml: "version: 1\nprofiles: [go-standard]\nrules: {QUA-000: {tiers: [ci]}}\n", wantErr: "rules.QUA-000.tiers: per-rule tier overrides arrive with V5"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			dir := copyFixture(t)
 			write(t, filepath.Join(dir, ConfigFile), c.yaml)
-			rep, err := Check(context.Background(), dir, "test")
+			rep, err := Check(context.Background(), dir, "test", Options{})
 			if c.wantErr != "" {
 				var ce *ConfigError
 				if !errors.As(err, &ce) || !strings.Contains(err.Error(), c.wantErr) {
@@ -163,6 +183,16 @@ func TestConfiguration(t *testing.T) {
 				t.Fatalf("exit %d, want %d", code, c.wantExit)
 			}
 		})
+	}
+}
+
+func TestUnknownTierIsConfigurationError(t *testing.T) {
+	for _, tier := range []string{"deep", "CI", "nightly"} {
+		_, err := Check(context.Background(), fixture, "test", Options{Tier: tier})
+		var ce *ConfigError
+		if !errors.As(err, &ce) || !strings.Contains(err.Error(), `tier "`+tier+`": want commit or ci`) {
+			t.Errorf("tier %q: err %v, want a ConfigError naming the tiers", tier, err)
+		}
 	}
 }
 

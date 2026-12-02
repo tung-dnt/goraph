@@ -1,0 +1,17 @@
+id: MEM-007
+name: unclosed-sql-rows
+category: memory
+severity: error
+status: implemented
+detector: {engine: golangci-lint, analyzer: sqlclosecheck}
+execution: {tiers: [commit, ci]}
+remediation: {strategy: agent, guidance: "Close the rows or statement on every path, usually with defer rows.Close() right after the error check."}
+limitations:
+  - "Requires sqlclosecheck enabled in the repository's golangci-lint configuration; it is not a default linter and Goraph never edits that configuration. Without it the rule reports nothing, and it is not required by go-standard."
+  - "Rows that the function returns are not reported: the caller owns closing them and is not followed. QueryRow needs no Close and is not reported."
+exceptions: {allowed: true, approval_required: true, expiration_required: true}
+fixtures:
+  positive: testdata/guard/module/mem007/positive.go
+  negative: testdata/guard/module/mem007/negative.go
+  boundary: testdata/guard/module/mem007/boundary.go
+  false_positive: testdata/guard/module/mem007/false_positive.go

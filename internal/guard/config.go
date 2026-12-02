@@ -109,7 +109,7 @@ func (c *Config) validate() error {
 			return configErr("%s: rules: unknown rule %s", ConfigFile, id)
 		}
 		if len(o.Tiers) > 0 {
-			return configErr("%s: rules.%s.tiers: execution tiers arrive with V5", ConfigFile, id)
+			return configErr("%s: rules.%s.tiers: per-rule tier overrides arrive with V5; choose the tier with goraph guard check --tier", ConfigFile, id)
 		}
 		switch o.Severity {
 		case "", diag.SevError, diag.SevWarning, diag.SevInfo:

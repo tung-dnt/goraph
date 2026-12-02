@@ -1,0 +1,17 @@
+id: CTX-001
+name: lost-cancel
+category: context
+severity: error
+status: implemented
+detector: {engine: golangci-lint, analyzer: govet/lostcancel}
+execution: {tiers: [commit, ci]}
+remediation: {strategy: agent, guidance: "Call the cancel function on every path, usually with defer cancel() right after context.WithCancel, WithTimeout or WithDeadline."}
+limitations:
+  - "Requires govet enabled in the repository's golangci-lint configuration (lostcancel is a default vet pass), as CON-006 does for copylocks."
+  - "A cancel function that is returned or stored in a field counts as used: its owner is not followed."
+exceptions: {allowed: true, approval_required: true, expiration_required: true}
+fixtures:
+  positive: testdata/guard/module/ctx001/positive.go
+  negative: testdata/guard/module/ctx001/negative.go
+  boundary: testdata/guard/module/ctx001/boundary.go
+  false_positive: testdata/guard/module/ctx001/false_positive.go

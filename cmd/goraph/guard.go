@@ -12,10 +12,11 @@ import (
 	"github.com/tung-dnt/goraph/internal/guard"
 )
 
-const guardUsage = `usage: goraph [-C dir] guard check [--format terminal|json]
+const guardUsage = `usage: goraph [-C dir] guard check [--tier commit|ci] [--format terminal|json]
 
-Runs the guardrails on the Go module in dir, with the repository's own golangci-lint configuration,
-and changes nothing. Exit 0 pass, 1 violations, 2 configuration error, 3 a required validator failed.
+Runs the guardrails on the Go module in dir and changes nothing. --tier commit (the default) runs golangci-lint with
+the repository's own configuration. --tier ci adds go test -race, which reports data races, goroutine leaks where the
+repository uses goleak, and failing tests. Exit 0 pass, 1 violations, 2 configuration error, 3 a required validator failed.
 `
 
 // guardCmd runs "goraph guard <subcommand>".
@@ -30,6 +31,7 @@ func guardCmd(dir string, args []string, stdout, stderr io.Writer) int {
 	fl := flag.NewFlagSet("guard check", flag.ContinueOnError)
 	fl.SetOutput(stderr)
 	format := fl.String("format", "terminal", "terminal or json")
+	tier := fl.String("tier", guard.TierCommit, guard.TierCommit+" or "+guard.TierCI)
 	if err := fl.Parse(args[1:]); err != nil || fl.NArg() > 0 {
 		return usage()
 	}
@@ -38,7 +40,7 @@ func guardCmd(dir string, args []string, stdout, stderr io.Writer) int {
 		return usage()
 	}
 
-	rep, err := guard.Check(context.Background(), dir, gen.Version)
+	rep, err := guard.Check(context.Background(), dir, gen.Version, guard.Options{Tier: *tier})
 	var ce *guard.ConfigError
 	switch {
 	case errors.As(err, &ce):

@@ -22,10 +22,9 @@ jobs:
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       - name: vet
         run: go vet ./...
-      - name: guard (golangci-lint v2.14.0 through goraph guard check)
-        run: go run ./cmd/goraph guard check
-      - name: test, including the rejection suite and the CEL differential test
-        run: go test -race ./...
+      # golangci-lint v2.14.0 and go test -race ./... (the rejection suite and the CEL differential test) in one gate
+      - name: guard check --tier ci
+        run: go run ./cmd/goraph guard check --tier ci
       - name: build goraph
         run: go build -o "$RUNNER_TEMP/goraph" ./cmd/goraph
       - name: examples/hrm conforms

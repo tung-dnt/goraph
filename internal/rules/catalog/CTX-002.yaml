@@ -1,0 +1,17 @@
+id: CTX-002
+name: context-not-propagated
+category: context
+severity: error
+status: implemented
+detector: {engine: golangci-lint, analyzer: contextcheck}
+execution: {tiers: [commit, ci]}
+remediation: {strategy: agent, guidance: "Pass the context the function received, or one derived from it with context.WithXXX, instead of context.Background() or context.TODO()."}
+limitations:
+  - "Requires contextcheck enabled in the repository's golangci-lint configuration; it is not a default linter and Goraph never edits that configuration. Without it the rule reports nothing, and it is not required by go-standard."
+  - "Reports a function that has a context and starts a callee with a new one. A function with no incoming context may create one, and is not reported."
+exceptions: {allowed: true, approval_required: true, expiration_required: true}
+fixtures:
+  positive: testdata/guard/module/ctx002/positive.go
+  negative: testdata/guard/module/ctx002/negative.go
+  boundary: testdata/guard/module/ctx002/boundary.go
+  false_positive: testdata/guard/module/ctx002/false_positive.go

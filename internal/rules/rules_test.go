@@ -61,6 +61,11 @@ func TestForLinter(t *testing.T) {
 		{"govet", "copylocks: passes lock by value: example.com/m.Counter contains sync.Mutex", "CON-006"},
 		{"govet", "printf: fmt.Sprintf format %d has arg s of wrong type string", "QUA-000"},
 		{"ineffassign", "ineffectual assignment to x", "QUA-000"},
+		{"bodyclose", "response body must be closed", "MEM-006"},
+		{"sqlclosecheck", "Rows/Stmt/NamedStmt was not closed", "MEM-007"},
+		{"rowserrcheck", "rows.Err must be checked", "MEM-008"},
+		{"govet", "lostcancel: the cancel function returned by context.WithTimeout should be called, not discarded, to avoid a context leak", "CTX-001"},
+		{"contextcheck", "Non-inherited new context, use function like `context.WithXXX` instead", "CTX-002"},
 	}
 	for _, c := range cases {
 		if got := reg.ForLinter(c.linter, c.text).ID; got != c.want {
