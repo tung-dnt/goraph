@@ -1,8 +1,15 @@
 package server
 
-import "example.com/fx/internal/queries"
+import (
+	"context"
+	"sync"
+	"time"
+)
 
-// Start runs the refresh in the background, which the server may.
-func Start(done chan<- struct{}) {
-	go queries.Refresh(done)
+// Start runs work in the background by every means, which the server layer may.
+func Start(ctx context.Context, wg *sync.WaitGroup, done chan<- struct{}) {
+	go func() { done <- struct{}{} }()
+	time.AfterFunc(time.Second, func() { done <- struct{}{} })
+	context.AfterFunc(ctx, func() { done <- struct{}{} })
+	wg.Go(func() { done <- struct{}{} })
 }

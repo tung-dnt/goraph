@@ -4,7 +4,7 @@
 		{
 			"path": ".goraph/architecture.yaml",
 			"owner": "compiler",
-			"sha256": "7f5e09fd6c331c6f2b96807fb5600133ac0df7f910e19f178292d4ac4b132f8e"
+			"sha256": "7c5215488fa6275ab8e1666fc4bde76c0716d8ef12ef22eefe44518b4514c786"
 		},
 		{
 			"path": ".goraph/diagrams/hrm.leave.approve.mmd",

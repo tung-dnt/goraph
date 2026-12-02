@@ -40,7 +40,8 @@
 # layer's code has the effect itself or through a function it calls. delegate_to lists the layers whose effects stop
 # at the call: a handler that calls the business root is not charged with the root's database writes. The profile
 # follows Lean Go's conventions (lean-go-audit.md section 5): only the process owner spawns, so only server may
-# start a goroutine (run.go serves in one); the business root reads and writes the database, and the handlers
+# start a goroutine (run.go serves in one), and pkg and pkg_web, which start one through time.AfterFunc, a binding
+# of the standard library (pkg/middleware/timeout.go); the business root reads and writes the database, and the handlers
 # reach it through the root.
 #
 # The standard library's symbols are bound once for every profile (bindings/stdlib.yaml). The profile cannot name
@@ -118,15 +119,17 @@ layers:
     match: [pkg/**]
     except: &web [pkg/htmx/**, pkg/httperr/**, pkg/middleware/**, pkg/msg/**, pkg/redirect/**, pkg/session/**]
     allow_imports: *shared
-    # Configuration and the test database read the environment.
-    capabilities: {environment.read: allow}
+    # Configuration and the test database read the environment. pkg is the shared library, which owns the timers it
+    # makes: time.AfterFunc starts a goroutine (CON-002).
+    capabilities: {concurrency.spawn: allow, environment.read: allow}
     delegate_to: []
   # The helpers that speak to the visitor: only the adapters of a domain use them (presentationImports, :67-78).
   pkg_web:
     match: *web
     allow_imports: *shared
-    # The middleware that loads the user reads the database.
-    capabilities: {database.read: allow}
+    # The middleware that loads the user reads the database, and the request timeout (pkg/middleware/timeout.go) arms
+    # a time.AfterFunc, which starts a goroutine (CON-002). pkg/middleware is in this layer, not in pkg.
+    capabilities: {concurrency.spawn: allow, database.read: allow}
     delegate_to: []
 
   # Everything else the repository serves from Go: the embedded assets. The test lets a package outside the layers

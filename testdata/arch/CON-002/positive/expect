@@ -1,1 +1,4 @@
-fail CON-002 internal/queries.Refresh
+fail CON-002 internal/fx/workflows.Cancelled
+fail CON-002 internal/fx/workflows.Fan
+fail CON-002 internal/fx/workflows.Later
+fail CON-002 internal/fx/workflows.Refresh

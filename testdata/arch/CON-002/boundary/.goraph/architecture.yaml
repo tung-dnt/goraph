@@ -1,12 +1,6 @@
-# A goroutine in a test file of the queries package is not read: tests are outside the check, as they are for go list.
+# Only the server layer of goraph-native may spawn, and the standard library's bindings (time.AfterFunc,
+# context.AfterFunc and sync.WaitGroup.Go start a goroutine for the caller) come with the profile.
 version: 1
-layers:
-  queries:
-    match: [internal/queries]
-    allow_imports: [stdlib]
-    capabilities: {database.read: allow, concurrency.spawn: deny}
-  server:
-    match: [internal/server]
-    allow_imports: [stdlib, any.queries]
-    capabilities: {concurrency.spawn: allow}
-    delegate_to: [queries]
+extends: goraph-native
+domains:
+  fx: []

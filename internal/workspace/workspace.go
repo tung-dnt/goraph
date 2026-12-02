@@ -28,7 +28,7 @@ func Plan(root string) (*ir.Program, *gen.Plan, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	plan, err := gen.Generate(p)
+	plan, err := gen.Generate(p, ws.Architecture)
 	return p, plan, err
 }
 

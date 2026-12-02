@@ -388,3 +388,98 @@ func TestValidateReportsSpecErrors(t *testing.T) {
 		})
 	}
 }
+
+const bindSave = `{package: example.com/hrm/internal/external/store, symbol: "Store.Save*", capabilities: [database.write]}`
+
+// The architecture: section of goraph.yaml is merged into the generated policy, so that generate --check sees the
+// section and a hand edit of the file alike.
+func TestArchitectureSectionIsMergedIntoThePolicy(t *testing.T) {
+	dir := fullCopy(t)
+	yamlPath := filepath.Join(dir, "goraph.yaml")
+	src, err := os.ReadFile(yamlPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	section := "\narchitecture:\n  exclude: [tools/**]\n  layers:\n    server:\n      delegate_to: [operations]\n  capability_bindings:\n    - " + bindSave + "\n"
+	if err := os.WriteFile(yamlPath, append(src, section...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if code, _ := goraph(t, "-C", dir, "generate", "--check"); code != 1 {
+		t.Fatalf("generate --check passed before generate, with a policy that lacks the section: exit %d", code)
+	}
+	if code, out := goraph(t, "-C", dir, "generate"); code != 0 {
+		t.Fatalf("generate: exit %d\n%s", code, out)
+	}
+	policy := filepath.Join(dir, filepath.FromSlash(arch.File))
+	got, err := os.ReadFile(policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"extends: goraph-native", "  hrm: []", "exclude:\n- tools/**", "capability_bindings:", "symbol: Store.Save*", "database.write", "  server:\n"} {
+		if !strings.Contains(string(got), want) {
+			t.Errorf("policy lacks %q:\n%s", want, got)
+		}
+	}
+	p, err := arch.Load(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var delegates []string
+	for _, l := range p.Layers {
+		if l.Name == "server" {
+			delegates = l.DelegateTo
+		}
+	}
+	if want := []string{"adapters", "external", "operations"}; !slices.Equal(slices.Sorted(slices.Values(delegates)), want) {
+		t.Errorf("server delegates to %v, want the profile's and the section's: %v", delegates, want)
+	}
+	if code, out := goraph(t, "-C", dir, "generate", "--check"); code != 0 {
+		t.Fatalf("generate --check after generate: exit %d\n%s", code, out)
+	}
+	if code, out := goraph(t, "-C", dir, "verify-conformance"); code != 0 {
+		t.Fatalf("verify-conformance with the merged policy: exit %d\n%s", code, out)
+	}
+
+	if err := os.WriteFile(policy, append(got, "forbid: []\n"...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := goraph(t, "-C", dir, "generate", "--check"); code != 1 || !strings.Contains(out, arch.File) {
+		t.Fatalf("generate --check after a hand edit: exit %d, want 1 naming %s\n%s", code, arch.File, out)
+	}
+}
+
+// What the section may not say is a configuration error (exit 2) that names goraph.yaml, the line and the key.
+func TestArchitectureSectionRejectsWhatItMayNotSay(t *testing.T) {
+	cases := []struct{ name, section, want string }{
+		{"unknown key", "architecture:\n  forbid: []\n", "goraph.yaml:3: architecture: field forbid not found"},
+		{"layer key", "architecture:\n  layers:\n    server:\n      allow_imports: [stdlib]\n", "goraph.yaml:5: architecture: field allow_imports not found"},
+		{"generated layer", "architecture:\n  layers:\n    adapters:\n      delegate_to: [commands]\n", "goraph.yaml:4: architecture.layers.adapters: layer adapters is generated (owner compiler)"},
+		{"unknown layer", "architecture:\n  layers:\n    mystery:\n      delegate_to: []\n", "goraph.yaml:4: architecture.layers.mystery: not a layer of goraph-native"},
+		{"unknown target", "architecture:\n  layers:\n    server:\n      delegate_to: [mystery]\n", `goraph.yaml:5: architecture.layers.server.delegate_to[0]: unknown layer "mystery"`},
+		{"exclude generated", "architecture:\n  exclude:\n    - tools/**\n    - internal/**\n", "goraph.yaml:5: architecture.exclude[1]:"},
+		{"bad capability", "architecture:\n  capability_bindings:\n    - {package: example.com/x, capabilities: [database.write, teleport]}\n", "goraph.yaml:4: architecture.capability_bindings[0].capabilities[1]:"},
+		{"bad symbol", "architecture:\n  capability_bindings:\n    - {package: example.com/x, symbol: \"A.B.C\", capabilities: [database.write]}\n", "goraph.yaml:4: architecture.capability_bindings[0].symbol:"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := specsOnly(t)
+			base, err := os.ReadFile(filepath.Join(dir, "goraph.yaml"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "goraph.yaml"), append(bytes.TrimRight(base, "\n"), []byte("\n"+tc.section)...), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			for _, cmd := range []string{"validate", "generate"} {
+				code, out := goraph(t, "-C", dir, cmd)
+				if code != diag.ExitConfig || !strings.Contains(out, tc.want) {
+					t.Errorf("%s: exit %d, want %d and %q in\n%s", cmd, code, diag.ExitConfig, tc.want, out)
+				}
+			}
+			if _, err := os.Stat(filepath.Join(dir, ".goraph")); err == nil {
+				t.Error("generate wrote files for an invalid section")
+			}
+		})
+	}
+}

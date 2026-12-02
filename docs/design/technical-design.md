@@ -229,7 +229,7 @@ internal/server/        compiler writes wiring, maintainer owns lifecycle
 
 ### Allowed imports
 
-`verify-conformance` and `report` judge every import by the architecture policy in `.goraph/architecture.yaml`. `generate` writes that file as a protected file: it extends the `goraph-native` profile, which holds the layers and their allowlists (`internal/arch/profiles/goraph-native.yaml`), and lists the domain of the IR, so the compiler holds no list of folders or imports. Anything not on a layer's list fails. That is the difference from Lean Go's denylist tables.
+`verify-conformance` and `report` judge every import by the architecture policy in `.goraph/architecture.yaml`. `generate` writes that file as a protected file: it extends the `goraph-native` profile, which holds the layers and their allowlists (`internal/arch/profiles/goraph-native.yaml`), and lists the domain of the IR, so the compiler holds no list of folders or imports. An optional `architecture:` section of `goraph.yaml` (`capability_bindings`, `exclude`, and `layers.<name>.delegate_to` for the layers without an owner) is merged into that file by `generate`: it only adds, it cannot loosen a generated layer, and any other key is a configuration error (exit 2) naming the key and line. Anything not on a layer's list fails. That is the difference from Lean Go's denylist tables.
 
 | Package | May import from the workspace | May import from outside |
 |---|---|---|

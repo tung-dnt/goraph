@@ -7,11 +7,14 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v4"
 
+	"github.com/tung-dnt/goraph/internal/arch"
 	"github.com/tung-dnt/goraph/internal/yamlx"
 )
 
@@ -68,12 +71,16 @@ type Workspace struct {
 	Features   []Feature
 	Leaves     []Leaf
 	Operations []Operation
+
+	// Architecture is the architecture: section of goraph.yaml, checked; nil when it has none.
+	Architecture *arch.Section
 }
 
 // Config is goraph.yaml.
 type Config struct {
-	Module   string   `yaml:"module"`
-	Template Template `yaml:"template"`
+	Module       string    `yaml:"module"`
+	Template     Template  `yaml:"template"`
+	Architecture yaml.Node `yaml:"architecture"` // what goraph generate adds to the architecture policy, see arch.Section
 }
 
 // Template records the Lean Go template that goraph init cloned.
@@ -220,7 +227,79 @@ func Load(root string) (*Workspace, error) {
 	if err != nil {
 		return nil, err
 	}
-	return ws, errs.Err()
+	archErr := ws.loadArchitecture(&cfg.Architecture)
+	return ws, errors.Join(errs.Err(), archErr)
+}
+
+// loadArchitecture decodes the architecture: section strictly and checks it against the domains of the features.
+// Every problem is an *arch.ConfigError (exit 2) that names goraph.yaml, the line and the key.
+func (ws *Workspace) loadArchitecture(n *yaml.Node) error {
+	if n.Kind == 0 || n.Kind == yaml.ScalarNode && n.Tag == "!!null" {
+		return nil
+	}
+	fail := func(line int, key, msg string) error {
+		return &arch.ConfigError{Msg: fmt.Sprintf("goraph.yaml:%d: architecture%s: %s", line, key, msg)}
+	}
+	var sec arch.Section
+	if err := n.Load(&sec, yamlx.Options...); err != nil {
+		var errs []error
+		for _, e := range yamlx.Lines(err) {
+			errs = append(errs, fail(e.Line, "", e.Msg))
+		}
+		return errors.Join(errs...)
+	}
+	var domains []string
+	for _, f := range ws.Features {
+		if !slices.Contains(domains, f.Domain) {
+			domains = append(domains, f.Domain)
+		}
+	}
+	var errs []error
+	for _, ke := range sec.Check(domains) {
+		key := ""
+		if ke.Key != "" {
+			key = "." + ke.Key
+		}
+		errs = append(errs, fail(keyLine(n, ke.Key), key, ke.Msg))
+	}
+	if errs != nil {
+		return errors.Join(errs...)
+	}
+	ws.Architecture = &sec
+	return nil
+}
+
+// keyLine is the line of the key, or the sequence item, that a path such as layers.server.delegate_to[0] names under n,
+// or of the deepest one on its way that exists.
+func keyLine(n *yaml.Node, key string) int {
+	line := n.Line
+	for _, part := range strings.Split(key, ".") {
+		name, idx, indexed := strings.Cut(part, "[")
+		if name != "" {
+			if n.Kind != yaml.MappingNode {
+				break
+			}
+			next := (*yaml.Node)(nil)
+			for i := 0; i+1 < len(n.Content); i += 2 {
+				if n.Content[i].Value == name {
+					next, line = n.Content[i+1], n.Content[i].Line
+				}
+			}
+			if next == nil {
+				break
+			}
+			n = next
+		}
+		if indexed {
+			i, err := strconv.Atoi(strings.TrimSuffix(idx, "]"))
+			if err != nil || n.Kind != yaml.SequenceNode || i >= len(n.Content) {
+				break
+			}
+			n = n.Content[i]
+			line = n.Line
+		}
+	}
+	return line
 }
 
 func decodeFile(root, rel string, out any, errs *List) Pos {

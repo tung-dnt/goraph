@@ -50,13 +50,13 @@ type document struct {
 
 type layerDoc struct {
 	Match        []string          `yaml:"match"`
-	Except       []string          `yaml:"except"`
-	AllowImports []string          `yaml:"allow_imports"`
-	DenyImports  []string          `yaml:"deny_imports"`
-	Required     bool              `yaml:"required"`
+	Except       []string          `yaml:"except,omitempty"`
+	AllowImports []string          `yaml:"allow_imports,omitempty"`
+	DenyImports  []string          `yaml:"deny_imports,omitempty"`
+	Required     bool              `yaml:"required,omitempty"`
 	Capabilities map[string]string `yaml:"capabilities"`
 	DelegateTo   []string          `yaml:"delegate_to"`
-	Owner        string            `yaml:"owner"`
+	Owner        string            `yaml:"owner,omitempty"`
 }
 
 type forbidDoc struct {
@@ -67,7 +67,7 @@ type forbidDoc struct {
 
 type bindingDoc struct {
 	Package      string   `yaml:"package"`
-	Symbol       string   `yaml:"symbol"`
+	Symbol       string   `yaml:"symbol,omitempty"`
 	Capabilities []string `yaml:"capabilities"`
 }
 

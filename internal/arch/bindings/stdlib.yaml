@@ -6,10 +6,14 @@
 # that is only referred to, counts as much as a call. A call through an interface or a function value, such as the Write
 # of an io.Writer that is an *os.File, is not followed: the effect is seen where the file is made.
 #
-# A go statement is concurrency.spawn without a binding. The standard library's helpers that start one, such as
-# time.AfterFunc (Lean Go's request timeout uses it to cancel a context), are not bound here: a repository that wants
-# them judged binds them.
+# A go statement is concurrency.spawn without a binding. The standard library's helpers that start a goroutine for the
+# caller are bound here, so that a call of one is a spawn of the function that makes it (CON-002), as a go statement is.
 capability_bindings:
+  # Starting a goroutine for the caller: the callback runs on one.
+  - {package: time, symbol: AfterFunc, capabilities: [concurrency.spawn]}
+  - {package: context, symbol: AfterFunc, capabilities: [concurrency.spawn]}
+  - {package: sync, symbol: WaitGroup.Go, capabilities: [concurrency.spawn]}
+
   # Running another program.
   - {package: os/exec, capabilities: [process.execute]}
   - {package: os, symbol: StartProcess, capabilities: [process.execute]}

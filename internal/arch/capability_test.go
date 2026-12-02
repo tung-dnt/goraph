@@ -420,8 +420,8 @@ func Read(s *store.Store) func(string) int { return s.LoadBalance }
 func TestStdlibBindingsAreCaughtUnderARC014(t *testing.T) {
 	t.Parallel()
 	dir := writeModule(t, map[string]string{
-		// The repository's bindings add to the standard library's, and a spawn is judged by CON-002 whoever binds it.
-		File: "version: 1\nextends: domain-cqrs\ndomains: {hrm: []}\ncapability_bindings: [{package: time, symbol: AfterFunc, capabilities: [concurrency.spawn]}]\n",
+		// time.AfterFunc is bound to concurrency.spawn by the standard library's bindings, and a spawn is judged by CON-002.
+		File: "version: 1\nextends: domain-cqrs\ndomains: {hrm: []}\n",
 		"internal/hrm/workflows/w.go": `package workflows
 
 import (
@@ -819,7 +819,7 @@ func TestCapabilityListMatchesTheSchema(t *testing.T) {
 }
 
 // What every profile says of its layers is part of the profile: nothing is left to the default, and only the
-// process owner spawns.
+// process owner spawns (and, in lean-go, the shared library, whose timeout middleware uses time.AfterFunc).
 func TestProfileLayersSayWhatTheyMayDo(t *testing.T) {
 	t.Parallel()
 	for _, name := range ProfileNames() {
@@ -842,8 +842,12 @@ func TestProfileLayersSayWhatTheyMayDo(t *testing.T) {
 				spawners = append(spawners, l.Name)
 			}
 		}
-		if !slices.Equal(spawners, []string{"server"}) {
-			t.Errorf("%s: layers that may spawn %q, want only server", name, spawners)
+		want := []string{"server"}
+		if name == "lean-go" {
+			want = []string{"pkg", "pkg_web", "server"} // pkg/middleware/timeout.go arms a time.AfterFunc
+		}
+		if !slices.Equal(spawners, want) {
+			t.Errorf("%s: layers that may spawn %q, want %q", name, spawners, want)
 		}
 		if !slices.ContainsFunc(p.Bindings, func(b Binding) bool { return b.Package == "os" && b.Symbol == "WriteFile" }) {
 			t.Errorf("%s: the bindings do not include the standard library's", name)
