@@ -118,7 +118,9 @@ func runGolangci(ctx context.Context, root string, cfg *Config, reg *rules.Regis
 	args := append(argv[1:], "run",
 		"--output.json.path", jsonPath, "--output.text.path", filepath.Join(tmp, "issues.txt"),
 		// golangci-lint hides issues past 50 per linter and 3 identical ones by default; a gate must see all.
-		"--max-issues-per-linter", "0", "--max-same-issues", "0", "--show-stats=false")
+		"--max-issues-per-linter", "0", "--max-same-issues", "0", "--show-stats=false",
+		// Another golangci-lint on the same cache (an editor, a parallel test) waits for its lock instead of failing.
+		"--allow-serial-runners")
 	if cfg.Tools.GolangciLintConfig != "" {
 		args = append(args, "--config", cfg.Tools.GolangciLintConfig)
 	}
