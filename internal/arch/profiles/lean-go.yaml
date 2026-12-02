@@ -1,0 +1,114 @@
+# lean-go: the Go package rules of Lean Go's internal/architecture_test.go, as of origin/main fbee63d (line cites
+# below are to that file). Not covered: file names and type names (:121-149), and the web/js areas (:481-746),
+# which are not about Go packages.
+#
+# A repository extends this profile and supplies what the profile cannot know:
+#
+#   version: 1
+#   extends: lean-go
+#   domains:            # the domains, each with the domains it may import (architecture_test.go: domains, :29)
+#     auth: []
+#     note: []          # write note: [auth] to let internal/note import internal/auth
+#
+# {domain} binds only the names listed under domains. Without them internal/<name> matches no layer and the check
+# reports ARC-016 for it, with a hint to list the name.
+#
+# A command with an edge of its own (cmdAllowed, :36-38) is a layer of the repository. The repository's cmd layer
+# replaces the one below, to carve that command out of it:
+#
+#   layers:
+#     cmd:
+#       match: [cmd/**]
+#       except: [cmd/admin]
+#       allow_imports: [stdlib, thirdparty, any.server, any.paths, any.pkg, any.pkg_web, any.external]
+#     cmd_admin:
+#       match: [cmd/admin]
+#       allow_imports: [stdlib, thirdparty, any.server, any.paths, any.pkg, any.pkg_web, any.external,
+#                       "module:<module path>/internal/auth/domain"]
+#
+# A layer decides what its packages may import, so a rule of the test that forbids something is a layer that does
+# not allow it. module: matches an import path and everything below it, the standard library included.
+#
+# Where the profile differs from the test (internal/arch tests pin each):
+#   - A package outside cmd, internal, pkg and public, and internal/pkg, is in no layer (ARC-016). The test lets the
+#     first kind import anything but a domain (:309-312) and accepts the second (misplaced, :259, a slip for pkg).
+#   - forbid matches whole path elements, so github.com/labstack/echo does not ban echo-contrib as the test's plain
+#     string prefix does (:273).
+#   - No layer may import cmd/*: a main package cannot be imported.
+#   - An import of a package that no layer claims is not judged; that package is reported itself.
+version: 1
+
+# Skipped by the test's walk (:420) and not by go list: node_modules, tmp and dbs. It skips testdata and .git too,
+# which go list does itself.
+exclude: [node_modules/**, tmp/**, dbs/**]
+
+layers:
+  # cmd/* imports internal/server, pkg and internal/external, and no package of a domain (:41, :288-289, :319-330).
+  cmd:
+    match: [cmd/**]
+    allow_imports: [stdlib, thirdparty, any.server, any.paths, any.pkg, any.pkg_web, any.external]
+
+  # internal/server and below, its paths excepted, is free to import any package of the module (:300-301).
+  server:
+    match: [internal/server/**]
+    except: [internal/server/paths]
+    allow_imports: [stdlib, thirdparty, any.server, any.paths, any.ui, any.external, any.pkg, any.pkg_web, any.public,
+                    any.root, any.rules, any.adapters]
+
+  # internal/server/paths is a leaf: it imports nothing of this module (:298-299).
+  paths:
+    match: [internal/server/paths]
+    allow_imports: [stdlib, thirdparty]
+
+  # internal/ui imports no domain and nothing of internal/server but its paths (:294-297).
+  ui:
+    match: [internal/ui/**]
+    allow_imports: [stdlib, thirdparty, any.paths, any.ui, any.external, any.pkg, any.pkg_web, any.public]
+
+  # pkg and internal/external import no domain, no internal/server and no internal/ui (:290-293).
+  external:
+    match: [internal/external/**]
+    allow_imports: &shared [stdlib, thirdparty, any.external, any.pkg, any.pkg_web, any.public]
+  pkg:
+    match: [pkg/**]
+    except: &web [pkg/htmx/**, pkg/httperr/**, pkg/middleware/**, pkg/msg/**, pkg/redirect/**, pkg/session/**]
+    allow_imports: *shared
+  # The helpers that speak to the visitor: only the adapters of a domain use them (presentationImports, :67-78).
+  pkg_web:
+    match: *web
+    allow_imports: *shared
+
+  # Everything else the repository serves from Go: the embedded assets. The test lets a package outside the layers
+  # above import anything but a domain (:309-312).
+  public:
+    match: [public/**]
+    allow_imports: [stdlib, thirdparty, any.server, any.paths, any.ui, any.external, any.pkg, any.pkg_web, any.public]
+
+  # internal/<domain> is three flat packages (misplaced, :245-264; every domain is a package, :116-118):
+  # the business root, its rules in domain/ and its presentation in adapters/.
+  # The root and the rules import no web, no page, no helper that speaks to the visitor (:357-361) and no adapters
+  # (:362-364), and no domain but along the edges listed under domains (:306-308).
+  root:
+    match: ["internal/{domain}"]
+    required: true
+    allow_imports: [stdlib, thirdparty, any.rules, any.root, any.external, any.pkg, any.public]
+    deny_imports: ["module:net/http", "module:maragu.dev/gomponents"]
+  # The rules are pure besides: no JSON, no database, only the rules of a domain (:368-375).
+  rules:
+    match: ["internal/{domain}/domain"]
+    allow_imports: [stdlib, thirdparty, any.rules, any.pkg, any.public]
+    deny_imports: ["module:net/http", "module:maragu.dev/gomponents", "module:encoding/json"]
+  # The adapters are held to nothing here; a domain imports nothing of internal/server but its paths (:303-305).
+  adapters:
+    match: ["internal/{domain}/adapters"]
+    allow_imports: [stdlib, thirdparty, any.root, any.rules, any.adapters, any.paths, any.ui, any.external, any.pkg,
+                    any.pkg_web, any.public]
+
+forbid:
+  # The libraries the standard library replaced (bannedLibraries, :44-49, :272-276).
+  - {prefix: github.com/labstack/echo, reason: the standard library replaced it}
+  - {prefix: github.com/gorilla, reason: the standard library replaced it}
+  - {prefix: github.com/go-playground/validator, reason: the standard library replaced it}
+  - {prefix: github.com/go-chi, reason: the standard library replaced it}
+  # The SDKs only internal/external may import: the rest of the code sees the adapter (sdkPrefixes, :52, :277-281).
+  - {prefix: github.com/aws/aws-sdk-go-v2, only_in: [external], reason: a third-party SDK is imported only under internal/external}

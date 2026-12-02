@@ -1,0 +1,12 @@
+# billing imports ledger and domains lists no edge between them.
+version: 1
+domains:
+  billing: []
+  ledger: []
+layers:
+  domain:
+    match: ["internal/{domain}/domain"]
+    allow_imports: [stdlib, any.domain]
+  app:
+    match: ["internal/{domain}/app"]
+    allow_imports: [stdlib, any.domain]

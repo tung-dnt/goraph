@@ -7,7 +7,8 @@ detector: {engine: goraph-graph, analyzer: import-allowlist}
 execution: {tiers: [commit, ci]}
 remediation: {strategy: agent, guidance: "Remove the import; a leaf receives what it needs as input."}
 limitations:
-  - The allowlist is the goraph-native profile, hardcoded until architecture policy lands (V2).
+  - The conformance check applies the goraph-native allowlist hardcoded in internal/verify. goraph arch check judges any Go module by the layers of .goraph/architecture.yaml or a profile (fixtures under testdata/arch/ARC-002).
+  - arch check reads the files of the host platform's default build, tests excluded; an import in a file that build constraints exclude is not seen.
 exceptions: {allowed: true, approval_required: true, expiration_required: true}
 fixtures:
   positive: testdata/reject/forbidden-import

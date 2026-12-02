@@ -1,0 +1,17 @@
+id: ARC-010
+name: unapproved-package
+category: architecture
+severity: error
+status: implemented
+detector: {engine: goraph-graph, analyzer: arch-policy}
+execution: {tiers: [commit, ci]}
+remediation: {strategy: agent, guidance: "Use what the finding names as the replacement."}
+limitations:
+  - Matches the import path by whole path elements, so github.com/labstack/echo bans echo/v4 but not echo-contrib. Package names and import aliases are not read.
+  - Reads the files of the host platform's default build; a file excluded by build constraints is not seen.
+exceptions: {allowed: true, approval_required: true, expiration_required: true}
+fixtures:
+  positive: testdata/arch/ARC-010/positive
+  negative: testdata/arch/ARC-010/negative
+  boundary: testdata/arch/ARC-010/boundary
+  false_positive: testdata/arch/ARC-010/false_positive

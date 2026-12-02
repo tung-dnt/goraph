@@ -1,0 +1,9 @@
+# The overlap is at one depth only: delivery itself is in both layers, the package below it in one.
+version: 1
+domains:
+  billing: []
+layers:
+  delivery:
+    match: ["internal/{domain}/delivery/**"]
+  transport:
+    match: ["internal/{domain}/delivery"]

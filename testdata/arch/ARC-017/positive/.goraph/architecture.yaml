@@ -1,0 +1,9 @@
+# internal/billing/delivery/http is in both delivery and transport.
+version: 1
+domains:
+  billing: []
+layers:
+  delivery:
+    match: ["internal/{domain}/delivery/**"]
+  transport:
+    match: ["internal/{domain}/delivery/http"]

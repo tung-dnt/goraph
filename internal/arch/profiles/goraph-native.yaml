@@ -1,0 +1,49 @@
+# goraph-native: the layout of proposal v3 section 5, with the import edges of its diagram, for what the compiler
+# generates. The import allowlists of domain, operations, commands and queries are those of internal/verify, except
+# that commands may import queries, as the diagram says.
+#
+# A repository extends this profile and lists its domains, each with the domains it may import:
+#
+#   version: 1
+#   extends: goraph-native
+#   domains:
+#     hrm: []
+#
+# One edge goes beyond the diagram: adapters import their domain, because a transport carries its values.
+# Capabilities (Commands -> Capabilities -> Infrastructure) are checked in V3.
+version: 1
+
+layers:
+  domain:
+    match: ["internal/{domain}/domain"]
+    allow_imports: [stdlib:context, stdlib:errors, stdlib:time]
+    owner: compiler
+  # Commands and queries are the leaves people write: a small standard library, and the domain.
+  commands:
+    match: ["internal/{domain}/commands"]
+    allow_imports: [stdlib:errors, stdlib:fmt, stdlib:maps, stdlib:math, stdlib:slices, stdlib:sort, stdlib:strconv,
+                    stdlib:strings, stdlib:time, stdlib:unicode, stdlib:unicode/utf8, self.domain, self.queries]
+    owner: implementation
+  queries:
+    match: ["internal/{domain}/queries"]
+    allow_imports: [stdlib:errors, stdlib:fmt, stdlib:maps, stdlib:math, stdlib:slices, stdlib:sort, stdlib:strconv,
+                    stdlib:strings, stdlib:time, stdlib:unicode, stdlib:unicode/utf8, self.domain]
+    owner: implementation
+  operations:
+    match: ["internal/{domain}/operations"]
+    allow_imports: [stdlib:context, stdlib:errors, stdlib:fmt, self.domain, self.commands, self.queries]
+    owner: compiler
+  workflows:
+    match: ["internal/{domain}/workflows"]
+    allow_imports: [stdlib, thirdparty, self.domain, self.operations]
+    owner: compiler
+  adapters:
+    match: ["internal/{domain}/adapters"]
+    allow_imports: [stdlib, thirdparty, self.domain, self.operations, self.workflows]
+    owner: compiler
+  server:
+    match: [internal/server/**]
+    allow_imports: [stdlib, thirdparty, any.adapters, any.server, any.external]
+  external:
+    match: [internal/external/**]
+    allow_imports: [stdlib, thirdparty, any.external]

@@ -1,0 +1,13 @@
+# stdlib:net/http is that package alone: net/http/httptest, below it, is refused.
+version: 1
+domains:
+  billing: []
+layers:
+  domain:
+    match: ["internal/{domain}/domain"]
+  store:
+    match: ["internal/{domain}/store"]
+    allow_imports: [stdlib, self.domain]
+  delivery:
+    match: ["internal/{domain}/delivery/**"]
+    allow_imports: [stdlib:context, stdlib:net/http, self.domain]

@@ -1,0 +1,17 @@
+id: ARC-003
+name: cross-domain-boundary
+category: architecture
+severity: error
+status: implemented
+detector: {engine: goraph-graph, analyzer: arch-policy}
+execution: {tiers: [commit, ci]}
+remediation: {strategy: human, guidance: "Remove the import, or have the owner list the edge under domains in .goraph/architecture.yaml."}
+limitations:
+  - Judges imports between packages of two domains, not calls; an approved edge lets every import along it through that the layers allow.
+  - An edge is directed. domains.a listing b does not let b import a.
+exceptions: {allowed: true, approval_required: true, expiration_required: true}
+fixtures:
+  positive: testdata/arch/ARC-003/positive
+  negative: testdata/arch/ARC-003/negative
+  boundary: testdata/arch/ARC-003/boundary
+  false_positive: testdata/arch/ARC-003/false_positive

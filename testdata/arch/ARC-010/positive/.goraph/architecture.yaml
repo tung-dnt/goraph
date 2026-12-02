@@ -1,0 +1,8 @@
+# internal/app imports echo, which forbid bans everywhere.
+version: 1
+layers:
+  app:
+    match: ["internal/**"]
+    allow_imports: [stdlib, thirdparty, any.app]
+forbid:
+  - {prefix: github.com/labstack/echo, reason: the standard library replaced it}

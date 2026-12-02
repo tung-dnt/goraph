@@ -1,0 +1,17 @@
+id: ARC-018
+name: shared-package-restriction
+category: architecture
+severity: error
+status: implemented
+detector: {engine: goraph-graph, analyzer: arch-policy}
+execution: {tiers: [commit, ci]}
+remediation: {strategy: agent, guidance: "Move the code that needs the package into one of the layers the finding names."}
+limitations:
+  - Matches the import path by whole path elements. Package names and import aliases are not read.
+  - Reads the files of the host platform's default build; a file excluded by build constraints is not seen.
+exceptions: {allowed: true, approval_required: true, expiration_required: true}
+fixtures:
+  positive: testdata/arch/ARC-018/positive
+  negative: testdata/arch/ARC-018/negative
+  boundary: testdata/arch/ARC-018/boundary
+  false_positive: testdata/arch/ARC-018/false_positive

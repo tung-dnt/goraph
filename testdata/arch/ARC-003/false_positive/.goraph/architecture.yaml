@@ -1,0 +1,12 @@
+# any.domain between two layers of one domain is no cross-domain edge.
+version: 1
+domains:
+  billing: []
+  ledger: []
+layers:
+  domain:
+    match: ["internal/{domain}/domain"]
+    allow_imports: [stdlib, any.domain]
+  app:
+    match: ["internal/{domain}/app"]
+    allow_imports: [stdlib, any.domain]

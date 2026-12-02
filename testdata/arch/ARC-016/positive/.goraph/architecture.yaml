@@ -1,0 +1,10 @@
+# internal/billing/services matches no layer, and payments is not a declared domain.
+version: 1
+domains:
+  billing: []
+exclude: [tools/**]
+layers:
+  domain:
+    match: ["internal/{domain}/domain"]
+  delivery:
+    match: ["internal/{domain}/delivery/**"]

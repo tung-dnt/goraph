@@ -1,0 +1,11 @@
+# The domain layer imports the AWS SDK, which only the external layer may.
+version: 1
+layers:
+  domain:
+    match: ["internal/domain/**"]
+    allow_imports: [stdlib, thirdparty]
+  external:
+    match: ["internal/external/**"]
+    allow_imports: [stdlib, thirdparty]
+forbid:
+  - {prefix: github.com/aws/aws-sdk-go-v2, only_in: [external], reason: a third-party SDK is imported only under internal/external}

@@ -2,13 +2,14 @@
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "https://github.com/tung-dnt/goraph/schemas/architecture.schema.json",
 	"title": "Goraph architecture policy (.goraph/architecture.yaml)",
-	"description": "Layers classify packages by module-relative path patterns resolved through go/packages, never by import alias. A pattern may use {domain} once per path segment; ** matches any depth. Every non-test package must match exactly one layer, or an exclude, or the check reports ARC-016 (unclassified) or ARC-017 (ambiguous). A layer listed here replaces the extended profile's layer of the same name entirely (remapping replaces the matcher).",
+	"description": "Layers classify packages by module-relative path patterns resolved through go list, never by import alias. A pattern is slash-separated: a literal segment, * (one segment), {domain} (one segment that names a domain declared under domains) or ** (zero or more segments, so pkg/** matches pkg itself). Every non-test package must match exactly one layer, or an exclude, or the check reports ARC-016 (unclassified) or ARC-017 (ambiguous); except carves a package out of a layer that would otherwise claim it. A layer listed here replaces the extended profile's layer of the same name entirely (remapping replaces the matcher); exclude, forbid and the edges of every domain add to the profile's.",
 	"type": "object",
 	"additionalProperties": false,
-	"required": ["version", "layers"],
+	"required": ["version"],
+	"anyOf": [{"required": ["layers"]}, {"required": ["extends"]}],
 	"properties": {
 		"version": {"const": 1},
-		"extends": {"enum": ["lean-go", "domain-cqrs", "goraph-native"]},
+		"extends": {"enum": ["lean-go", "domain-cqrs", "goraph-native"], "description": "A built-in profile to start from; at most one. Required unless layers is given."},
 		"strict": {"type": "boolean", "default": true, "description": "Unclassified and ambiguous packages fail; when false they are UNKNOWN."},
 		"exclude": {"type": "array", "items": {"type": "string"}, "description": "Path patterns outside the policy, e.g. testdata/**, tools/**."},
 		"layers": {
@@ -18,11 +19,27 @@
 			"additionalProperties": {"$ref": "#/$defs/layer"}
 		},
 		"domains": {
-			"description": "Approved edges between domains: a domain may import the listed domains (ARC-003). Domains not listed may import no other domain.",
+			"description": "The domains of the repository, each with the domains it may import (ARC-003). The keys are the list of domains: {domain} in a pattern binds only these names, so a profile that names no domain needs this table. A domain that imports no other lists []; a domain not listed under another's key may not be imported by it.",
 			"type": "object",
+			"propertyNames": {"pattern": "^[^/*{}]+$"},
 			"additionalProperties": {"type": "array", "items": {"type": "string"}}
 		},
+		"forbid": {
+			"description": "Import paths banned everywhere, or reserved to some layers. A prefix covers the path and everything below it, by whole path elements.",
+			"type": "array",
+			"items": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": ["prefix"],
+				"properties": {
+					"prefix": {"type": "string", "pattern": "^[A-Za-z0-9._~-]+(/[A-Za-z0-9._~-]+)*$"},
+					"only_in": {"type": "array", "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"}, "description": "Layers that may import it (ARC-018). Empty or absent: banned everywhere (ARC-010)."},
+					"reason": {"type": "string"}
+				}
+			}
+		},
 		"capability_bindings": {
+			"description": "Decoded now, rejected until capability checks arrive with V3.",
 			"type": "array",
 			"items": {
 				"type": "object",
@@ -48,9 +65,9 @@
 			]
 		},
 		"import_ref": {
-			"description": "stdlib, stdlib:<path>, self.<layer> (same domain), any.<layer> (any domain, subject to domains edges), module:<path prefix>, or approved.<group>.",
+			"description": "stdlib (all of the standard library), stdlib:<path> (that standard library package alone), thirdparty (every import outside the module and the standard library), self.<layer> (same domain), any.<layer> (any domain, subject to domains edges), module:<path prefix> (the path and everything below it, whether of this module, another module or the standard library), or approved.<group> (arrives with V3).",
 			"type": "string",
-			"pattern": "^(stdlib(:[a-z0-9/._-]+)?|self\\.[a-z][a-z0-9_]*|any\\.[a-z][a-z0-9_]*|module:[A-Za-z0-9/._~-]+|approved\\.[a-z][a-z0-9_]*)$"
+			"pattern": "^(stdlib(:[a-z0-9/._-]+)?|thirdparty|self\\.[a-z][a-z0-9_]*|any\\.[a-z][a-z0-9_]*|module:[A-Za-z0-9/._~-]+|approved\\.[a-z][a-z0-9_]*)$"
 		},
 		"layer": {
 			"type": "object",
@@ -58,14 +75,17 @@
 			"required": ["match"],
 			"properties": {
 				"match": {"type": "array", "minItems": 1, "items": {"type": "string"}},
-				"allow_imports": {"type": "array", "items": {"$ref": "#/$defs/import_ref"}},
+				"except": {"type": "array", "items": {"type": "string"}, "description": "Patterns for packages that match but belong to another layer, such as internal/server/paths in a layer matching internal/server/**."},
+				"allow_imports": {"type": "array", "items": {"$ref": "#/$defs/import_ref"}, "description": "What the layer may import. Absent or empty: the standard library only."},
+				"deny_imports": {"type": "array", "items": {"$ref": "#/$defs/import_ref"}, "description": "Imports refused even where allow_imports admits them, such as module:net/http for a layer that may import the standard library."},
+				"required": {"type": "boolean", "default": false, "description": "Every declared domain has a package in this layer (ARC-016 otherwise). Every match pattern must contain {domain}."},
 				"capabilities": {
-					"description": "Direct effects this layer's code may have. Unlisted capabilities are denied. Calling a package of another layer that this layer may import is authorized delegation and does not count as a direct effect.",
+					"description": "Direct effects this layer's code may have. Unlisted capabilities are denied. Calling a package of another layer that this layer may import is authorized delegation and does not count as a direct effect. Decoded now, rejected until capability checks arrive with V3.",
 					"type": "object",
 					"propertyNames": {"$ref": "#/$defs/capability"},
 					"additionalProperties": {"enum": ["allow", "deny"]}
 				},
-				"owner": {"enum": ["compiler", "implementation", "integration", "sqlc", "maintainer"], "description": "Who may edit files of this layer (ARC-020)."}
+				"owner": {"enum": ["compiler", "implementation", "integration", "sqlc", "maintainer"], "description": "Who may edit files of this layer (ARC-020); arch check does not read it."}
 			}
 		}
 	}

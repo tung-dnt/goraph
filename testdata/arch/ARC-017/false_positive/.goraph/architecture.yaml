@@ -1,0 +1,10 @@
+# An overlap resolved by except, and two patterns of one layer that match one package, are not ambiguous.
+version: 1
+domains:
+  billing: []
+layers:
+  delivery:
+    match: ["internal/{domain}/delivery/**", "internal/{domain}/delivery/*/**"]
+    except: ["internal/{domain}/delivery/http"]
+  transport:
+    match: ["internal/{domain}/delivery/http"]

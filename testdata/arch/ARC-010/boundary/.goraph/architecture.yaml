@@ -1,0 +1,8 @@
+# A prefix bans whole path elements: echo-contrib is not below github.com/labstack/echo.
+version: 1
+layers:
+  app:
+    match: ["internal/**"]
+    allow_imports: [stdlib, thirdparty, any.app]
+forbid:
+  - {prefix: github.com/labstack/echo, reason: the standard library replaced it}

@@ -1,0 +1,17 @@
+id: ARC-016
+name: unclassified-package
+category: architecture
+severity: error
+status: implemented
+detector: {engine: goraph-graph, analyzer: arch-policy}
+execution: {tiers: [commit, ci]}
+remediation: {strategy: human, guidance: "Move the package under a layer's path, list its domain under domains, or declare the layer or exclusion in .goraph/architecture.yaml."}
+limitations:
+  - A package with no Go source file besides tests is not classified, and neither is one whose files the host platform's default build excludes.
+  - With strict false the status is UNKNOWN, which still blocks. Also reported, always FAIL, is a required layer that has no package for a declared domain.
+exceptions: {allowed: false}
+fixtures:
+  positive: testdata/arch/ARC-016/positive
+  negative: testdata/arch/ARC-016/negative
+  boundary: testdata/arch/ARC-016/boundary
+  false_positive: testdata/arch/ARC-016/false_positive

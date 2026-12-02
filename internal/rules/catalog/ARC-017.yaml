@@ -1,0 +1,17 @@
+id: ARC-017
+name: ambiguous-layer
+category: architecture
+severity: error
+status: implemented
+detector: {engine: goraph-graph, analyzer: arch-policy}
+execution: {tiers: [commit, ci]}
+remediation: {strategy: human, guidance: "Narrow a layer's match, or carve the overlap out with except, in .goraph/architecture.yaml."}
+limitations:
+  - Two patterns of one layer that match a package are not an ambiguity; two layers are.
+  - With strict false the status is UNKNOWN, which still blocks.
+exceptions: {allowed: false}
+fixtures:
+  positive: testdata/arch/ARC-017/positive
+  negative: testdata/arch/ARC-017/negative
+  boundary: testdata/arch/ARC-017/boundary
+  false_positive: testdata/arch/ARC-017/false_positive

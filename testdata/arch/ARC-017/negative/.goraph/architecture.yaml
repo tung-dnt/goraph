@@ -1,0 +1,9 @@
+# The two layers claim different directories.
+version: 1
+domains:
+  billing: []
+layers:
+  delivery:
+    match: ["internal/{domain}/delivery/**"]
+  transport:
+    match: ["internal/{domain}/transport"]
