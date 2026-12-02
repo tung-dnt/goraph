@@ -105,4 +105,9 @@ Accepted by the lead on 2026-12-02, after review of the V2 build:
 - Capability bindings, layer capabilities, and `approved.<group>` are rejected with exit 2 until V3 reads them.
 - Packages load with `go list -json ./...`; an import-cycle error does not stop the run, any other load error is ERROR (exit 3).
 
-Open: `forbid` matches whole path elements where Lean Go's test matches a string prefix (`echo-contrib`); a repository must name its module in full to allow `cmd/admin → internal/auth/domain`.
+Decided by the owner on 2026-12-02:
+
+- `forbid` keeps whole-path-segment matching: `echo` bans `github.com/labstack/echo` and its sub-packages, not `echo-contrib`. Lean Go's string-prefix match in its test is the looser of the two and is treated as a slip there.
+- The `lean-go` profile stays stricter than Lean Go's test: a package outside `cmd`, `internal`, `pkg` and `public`, or at `internal/pkg`, is unclassified (ARC-016).
+
+Open: a repository must name its module in full to allow `cmd/admin → internal/auth/domain`.

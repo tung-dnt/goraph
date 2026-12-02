@@ -92,6 +92,8 @@ type Report struct {
 	Tool          Tool         `json:"tool"`
 	Validators    []Validator  `json:"validators,omitempty"`
 	Diagnostics   []Diagnostic `json:"diagnostics"`
+
+	seen map[string]bool // fingerprints already added
 }
 
 // NewReport returns an empty report for the given Goraph version.
@@ -112,9 +114,16 @@ func Fingerprint(ruleID, file, symbol, text string) string {
 
 // Add appends d unless a diagnostic with the same fingerprint is already present.
 func (r *Report) Add(d Diagnostic) {
-	if slices.ContainsFunc(r.Diagnostics, func(x Diagnostic) bool { return x.Fingerprint == d.Fingerprint }) {
+	if r.seen == nil {
+		r.seen = make(map[string]bool, len(r.Diagnostics))
+		for _, x := range r.Diagnostics {
+			r.seen[x.Fingerprint] = true
+		}
+	}
+	if r.seen[d.Fingerprint] {
 		return
 	}
+	r.seen[d.Fingerprint] = true
 	r.Diagnostics = append(r.Diagnostics, d)
 }
 

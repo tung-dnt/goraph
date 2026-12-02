@@ -2,7 +2,7 @@
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "https://github.com/tung-dnt/goraph/schemas/architecture.schema.json",
 	"title": "Goraph architecture policy (.goraph/architecture.yaml)",
-	"description": "Layers classify packages by module-relative path patterns resolved through go list, never by import alias. A pattern is slash-separated: a literal segment, * (one segment), {domain} (one segment that names a domain declared under domains) or ** (zero or more segments, so pkg/** matches pkg itself). Every non-test package must match exactly one layer, or an exclude, or the check reports ARC-016 (unclassified) or ARC-017 (ambiguous); except carves a package out of a layer that would otherwise claim it. A layer listed here replaces the extended profile's layer of the same name entirely (remapping replaces the matcher); exclude, forbid and the edges of every domain add to the profile's.",
+	"description": "Layers classify packages by module-relative path patterns resolved through go list, never by import alias. A pattern is slash-separated: a literal segment, * (one segment), {domain} (one segment that names a domain declared under domains) or ** (zero or more segments, so pkg/** matches pkg itself). Every non-test package must match exactly one layer, or an exclude, or the check reports ARC-016 (unclassified) or ARC-017 (ambiguous); except carves a package out of a layer that would otherwise claim it. A layer listed here replaces the extended profile's layer of the same name entirely (remapping replaces the matcher, the allowed imports, the capabilities and the delegation); exclude, forbid, capability_bindings and the edges of every domain add to the profile's. Capabilities: arch check finds what the code of every layer does with go/types, and reports what the layer does not allow. An effect is a go statement, or a call or reference of a symbol that capability_bindings binds; a call of a function of the module passes on its effects too, unless the caller's layer lists the callee's layer under delegate_to. A denied capability is reported as ARC-005 (database.write), CON-002 (concurrency.spawn) or ARC-014 (the rest). A call through an interface of the module, or of a function value, whose target is not known is UNKNOWN for each denied capability that a candidate has.",
 	"type": "object",
 	"additionalProperties": false,
 	"required": ["version"],
@@ -39,15 +39,19 @@
 			}
 		},
 		"capability_bindings": {
-			"description": "Decoded now, rejected until capability checks arrive with V3.",
+			"description": "Symbols whose calls, and references, have capabilities. They are matched by the function that go/types resolves, never by an import alias, and add to the extended profile's, which start with the standard library's (internal/arch/bindings/stdlib.yaml).",
 			"type": "array",
 			"items": {
 				"type": "object",
 				"additionalProperties": false,
 				"required": ["package", "capabilities"],
 				"properties": {
-					"package": {"type": "string"},
-					"symbol": {"type": "string", "description": "Function, Type.Method, or Type for every method; omitted means every exported symbol of the package."},
+					"package": {"type": "string", "pattern": "^[A-Za-z0-9._~-]+(/[A-Za-z0-9._~-]+)*$", "description": "The import path of the package, whole: a binding does not reach its sub-packages."},
+					"symbol": {
+						"type": "string",
+						"pattern": "^$|^[A-Za-z_][A-Za-z0-9_]*(\\*|\\.([A-Za-z_][A-Za-z0-9_]*\\*?|\\*))?$",
+						"description": "Func, Type.Method, Type.* (every method of the type), or a name with a trailing * (a prefix) such as Queries.Create* or Get*. Omitted or empty: every exported symbol of the package."
+					},
 					"capabilities": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/capability"}}
 				}
 			}
@@ -80,10 +84,15 @@
 				"deny_imports": {"type": "array", "items": {"$ref": "#/$defs/import_ref"}, "description": "Imports refused even where allow_imports admits them, such as module:net/http for a layer that may import the standard library."},
 				"required": {"type": "boolean", "default": false, "description": "Every declared domain has a package in this layer (ARC-016 otherwise). Every match pattern must contain {domain}."},
 				"capabilities": {
-					"description": "Direct effects this layer's code may have. Unlisted capabilities are denied. Calling a package of another layer that this layer may import is authorized delegation and does not count as a direct effect. Decoded now, rejected until capability checks arrive with V3.",
+					"description": "What this layer's own code may do, itself or through a call it does not delegate. A capability that is not listed, or is listed deny, is denied: a layer without this key may do nothing. Writing deny documents a denial; it changes nothing.",
 					"type": "object",
 					"propertyNames": {"$ref": "#/$defs/capability"},
 					"additionalProperties": {"enum": ["allow", "deny"]}
+				},
+				"delegate_to": {
+					"description": "Layers whose effects stop at a call from this layer: authorized delegation, such as adapters calling an operation that writes. A call of a symbol that capability_bindings binds is still the caller's effect, and a call into a package that no layer claims passes the callee's effects on, whatever this lists.",
+					"type": "array",
+					"items": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"}
 				},
 				"owner": {"enum": ["compiler", "implementation", "integration", "sqlc", "maintainer"], "description": "Who may edit files of this layer (ARC-020); arch check does not read it."}
 			}

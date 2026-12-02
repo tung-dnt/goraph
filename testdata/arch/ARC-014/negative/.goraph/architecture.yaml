@@ -1,0 +1,5 @@
+# The external layer may write files.
+version: 1
+extends: domain-cqrs
+domains:
+  hrm: []

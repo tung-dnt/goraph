@@ -71,8 +71,9 @@ func readExpect(t *testing.T, dir string) []string {
 }
 
 // TestFixtures runs every testdata/arch/<rule>/<kind> module, which holds its own policy and an expect file:
-// "pass", or one "fail <rule> <package>" line per finding. A positive fixture must fail its own rule, a negative
-// and a false-positive one must pass.
+// "pass", or one "fail <rule> <package>" or "unknown <rule> <package>" line per finding, where a finding of
+// the capability checks names a function (internal/queries.Refresh) instead of a package. A positive fixture must
+// fail its own rule, a negative and a false-positive one must pass.
 func TestFixtures(t *testing.T) {
 	root := schematest.Root(t)
 	dirs, err := filepath.Glob(filepath.Join(root, "testdata/arch/*/*"))
@@ -97,7 +98,7 @@ func TestFixtures(t *testing.T) {
 				}
 			}
 			for _, line := range want {
-				if !strings.HasPrefix(line, "fail "+rule+" ") {
+				if !strings.HasPrefix(line, "fail "+rule+" ") && !strings.HasPrefix(line, "unknown "+rule+" ") {
 					t.Errorf("expect line %q is not a failure of %s", line, rule)
 				}
 			}
@@ -132,7 +133,7 @@ func TestFixtures(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, r := range reg.Rules {
-		if r.Detector.Analyzer != "arch-policy" {
+		if !strings.HasPrefix(r.Detector.Analyzer, "arch-") {
 			continue
 		}
 		for kind, ref := range map[string]string{"positive": r.Fixtures.Positive, "negative": r.Fixtures.Negative, "boundary": r.Fixtures.Boundary, "false_positive": r.Fixtures.FalsePositive} {

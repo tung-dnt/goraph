@@ -1,0 +1,25 @@
+# Queries only read. The delivery layer calls a command that writes, which is authorized delegation: delivery lists commands under delegate_to.
+version: 1
+domains:
+  billing: []
+layers:
+  queries:
+    match: ["internal/{domain}/queries"]
+    allow_imports: [stdlib, self.store]
+    capabilities: {database.read: allow, database.write: deny}
+  commands:
+    match: ["internal/{domain}/commands"]
+    allow_imports: [stdlib, self.store]
+    capabilities: {database.read: allow, database.write: allow}
+  delivery:
+    match: ["internal/{domain}/delivery"]
+    allow_imports: [stdlib, self.commands, self.queries, self.store]
+    capabilities: {}
+    delegate_to: [commands, queries]
+  store:
+    match: ["internal/{domain}/store"]
+    allow_imports: [stdlib]
+    capabilities: {database.read: allow, database.write: allow}
+capability_bindings:
+  - {package: example.com/fx/internal/billing/store, symbol: "Store.Save*", capabilities: [database.write]}
+  - {package: example.com/fx/internal/billing/store, symbol: "Store.Load*", capabilities: [database.read]}

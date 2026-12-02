@@ -1,0 +1,20 @@
+id: ARC-014
+name: undeclared-side-effect
+category: architecture
+severity: error
+status: implemented
+detector: {engine: go-types, analyzer: arch-capability}
+execution: {tiers: [commit, ci]}
+remediation: {strategy: human, guidance: "Move the effect to a layer that declares the capability, or declare it under layers.<name>.capabilities in .goraph/architecture.yaml; reach a layer that has it through delegate_to."}
+limitations:
+  - Judges every capability that no other rule names, in every layer that does not list it under its capabilities, as the capability names it (database.read, database.raw_sql, network.outbound, filesystem.write, process.execute, environment.read, ...). A layer with no capabilities key may do nothing.
+  - A call is an effect only where capability_bindings binds the function. bindings/stdlib.yaml binds os/exec, the os calls that change the file system or read the environment, and the net/http client and net.Dial; a policy that extends no profile has none of them. File reads, listening, and a call through an interface (a *os.File used as an io.Writer) are not bound. SSA, reflection, unsafe, cgo and the inside of third-party code are out of reach.
+  - A call of a function of the module passes on what the callee does, unless the caller's layer lists the callee's layer under delegate_to, which trusts that layer's code behind an unbound function. A call into a package that no layer claims passes it on regardless. A function literal's effects belong to the function that holds it.
+  - A call through an interface of the module, or of a function value, is UNKNOWN when a candidate has the capability the layer denies. A candidate is a type of the module that implements the interface, or a function of the module that is used as a value of that type. Interfaces of the standard library and of third-party modules, types declared inside a function, and generic types are not followed.
+  - Reads the files of the host platform's default build, tests excluded. A package that does not type-check is read as far as it resolves, and type errors are not reported; but a package that capability_bindings binds and that does not resolve (a module that is not downloaded) is UNKNOWN at the import of it, for each capability the layer denies.
+exceptions: {allowed: true, approval_required: true, expiration_required: true}
+fixtures:
+  positive: testdata/arch/ARC-014/positive
+  negative: testdata/arch/ARC-014/negative
+  boundary: testdata/arch/ARC-014/boundary
+  false_positive: testdata/arch/ARC-014/false_positive

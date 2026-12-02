@@ -1,5 +1,6 @@
-// Package arch classifies the packages of a Go module into declared layers and judges every import by the identity
-// of the imported package, never by its alias (ADR 0013). It imports nothing from the compiler (ADR 0010).
+// Package arch classifies the packages of a Go module into declared layers, judges every import by the identity of the
+// imported package, never by its alias (ADR 0013), and judges what the code of every layer does, found with go/types,
+// against the capabilities the layer lists. It imports nothing from the compiler (ADR 0010).
 package arch
 
 import (
@@ -18,17 +19,19 @@ const (
 	ruleSharedPackage   = "ARC-018"
 )
 
-// Policy is the architecture of one module: its layers, its domains with the edges between them, and the import
-// paths that are banned or reserved to some layers. Build one with Load; Classify and Judge are pure.
+// Policy is the architecture of one module: its layers, its domains with the edges between them, the import paths
+// that are banned or reserved to some layers, and what a call of some symbols does. Build one with Load; Classify
+// and Judge are pure.
 type Policy struct {
-	Layers  []Layer             // sorted by name
-	Exclude []Pattern           // packages outside the policy
-	Domains map[string][]string // every domain, with the domains it may import (ARC-003); {domain} binds only these names
-	Forbid  []Forbid
-	Strict  bool // unclassified and ambiguous packages fail; otherwise they are UNKNOWN
+	Layers   []Layer             // sorted by name
+	Exclude  []Pattern           // packages outside the policy
+	Domains  map[string][]string // every domain, with the domains it may import (ARC-003); {domain} binds only these names
+	Forbid   []Forbid
+	Bindings []Binding // the symbols whose calls have capabilities: the standard library's, the profile's and the repository's
+	Strict   bool      // unclassified and ambiguous packages fail; otherwise they are UNKNOWN
 }
 
-// Layer is a set of packages that share one rule for what they may import.
+// Layer is a set of packages that share one rule for what they may import, and for what their code may do.
 type Layer struct {
 	Name     string
 	Match    []Pattern   // the packages of the layer
@@ -37,6 +40,11 @@ type Layer struct {
 	Deny     []ImportRef // imports refused even where Allow admits them, such as net/http under an Allow of the whole standard library
 	Required bool        // every domain has a package in this layer
 	Owner    string      // who edits the layer's files; read by ARC-020, not by Judge
+
+	// Capabilities is what the layer's own code may do, itself or through a call it does not delegate: a capability
+	// that is not listed, or is listed false, is denied. It is never nil after Load. (Allow, above, is about imports.)
+	Capabilities map[Capability]bool
+	DelegateTo   []string // layers whose effects stop at a call from this layer: authorized delegation
 }
 
 // ImportRef says which imports an Allow or Deny entry covers. It is sealed: Stdlib, Self, Any, Module or ThirdParty.

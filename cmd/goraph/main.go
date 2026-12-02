@@ -28,7 +28,7 @@ commands:
   verify-conformance             check imports, leaf purity, and acceptance files
   report [--format markdown|json]  run every check and print all diagnostics
   guard check [--format terminal|json]  run the guardrails on the Go module, changing nothing
-  arch check [--profile name] [--format terminal|json]  classify packages into layers and judge imports, changing nothing
+  arch check [--profile name] [--format terminal|json]  classify packages into layers, judge imports and effects, changing nothing
 
 Every command except generate exits 1 when a required diagnostic is not PASS.
 `

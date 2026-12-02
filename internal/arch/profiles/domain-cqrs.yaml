@@ -9,34 +9,76 @@
 #     hrm: []
 #
 # One edge goes beyond the diagram: adapters import their domain, because a transport carries its values.
-# Capabilities (Commands -> Capabilities -> Infrastructure) are checked in V3.
+#
+# Capabilities. A layer says what its own code may do, which go/types finds: a go statement, and a call or a
+# reference of a symbol that capability_bindings binds. A capability a layer does not list is denied, and the check
+# reports it as ARC-005 (database.write), CON-002 (concurrency.spawn) or ARC-014 (the rest), whether the layer's code
+# has the effect itself or through a function it calls. delegate_to lists the layers whose effects stop at the call,
+# which is how adapters call an operation that writes (the diagram's edges, and the infrastructure that ports
+# reach). The standard library's symbols are bound for every profile (bindings/stdlib.yaml); a repository binds the
+# symbols of its database and SDKs under capability_bindings, for example
+#
+#   capability_bindings:
+#     - {package: example.com/hrm/internal/external/store, symbol: "Store.Save*", capabilities: [database.write]}
+#     - {package: example.com/hrm/internal/hrm/domain, symbol: "Ledger.Post", capabilities: [database.write]}
 version: 1
 
 layers:
   domain:
     match: ["internal/{domain}/domain"]
     allow_imports: [stdlib:context, stdlib:errors, stdlib:time]
+    # Records, errors and ports: nothing happens in the domain.
+    capabilities: {}
+    delegate_to: []
   # Commands and queries are the leaves people write: a small standard library, and the domain.
   commands:
     match: ["internal/{domain}/commands"]
     allow_imports: [stdlib:errors, stdlib:fmt, stdlib:maps, stdlib:math, stdlib:slices, stdlib:sort, stdlib:strconv,
                     stdlib:strings, stdlib:time, stdlib:unicode, stdlib:unicode/utf8, self.domain, self.queries]
+    # Commands mutate: they write, publish and cache, and read what they change. They never start a goroutine.
+    capabilities: {database.read: allow, database.write: allow, cache.read: allow, cache.write: allow,
+                   event.publish: allow, concurrency.spawn: deny}
+    delegate_to: [queries]
   queries:
     match: ["internal/{domain}/queries"]
     allow_imports: [stdlib:errors, stdlib:fmt, stdlib:maps, stdlib:math, stdlib:slices, stdlib:sort, stdlib:strconv,
                     stdlib:strings, stdlib:time, stdlib:unicode, stdlib:unicode/utf8, self.domain]
+    # Queries read, and cannot mutate or start a goroutine (ARC-005, CON-002).
+    capabilities: {database.read: allow, cache.read: allow, database.write: deny, concurrency.spawn: deny}
+    delegate_to: []
   operations:
     match: ["internal/{domain}/operations"]
     allow_imports: [stdlib:context, stdlib:errors, stdlib:fmt, self.domain, self.commands, self.queries]
+    # An operation runs commands and queries, and sets the transaction around them. A call through a port of the domain
+    # reaches infrastructure, which is not its effect either.
+    capabilities: {transaction.manage: allow, telemetry.emit: allow, concurrency.spawn: deny}
+    delegate_to: [commands, queries, external]
   workflows:
     match: ["internal/{domain}/workflows"]
     allow_imports: [stdlib, thirdparty, self.domain, self.operations]
+    # A workflow moves its own state, and runs operations.
+    capabilities: {state.transition: allow, transaction.manage: allow, telemetry.emit: allow, concurrency.spawn: deny}
+    delegate_to: [operations, external]
   adapters:
     match: ["internal/{domain}/adapters"]
     allow_imports: [stdlib, thirdparty, self.domain, self.operations, self.workflows]
+    # A transport takes requests and calls operations and workflows, which may write: the adapter does not.
+    capabilities: {network.inbound: allow, telemetry.emit: allow, database.write: deny, concurrency.spawn: deny}
+    delegate_to: [operations, workflows]
   server:
     match: [internal/server/**]
     allow_imports: [stdlib, thirdparty, any.adapters, any.server, any.external]
+    # The process owner: it starts goroutines and background work, reads the environment and listens. What it composes
+    # is not charged to it.
+    capabilities: {concurrency.spawn: allow, concurrency.background: allow, environment.read: allow,
+                   network.inbound: allow, telemetry.emit: allow}
+    delegate_to: [adapters, external]
   external:
     match: [internal/external/**]
     allow_imports: [stdlib, thirdparty, any.external]
+    # Infrastructure: the database and the SDK adapters, where the effects of the program happen.
+    capabilities: {database.read: allow, database.write: allow, database.raw_sql: allow, transaction.manage: allow,
+                   network.outbound: allow, event.publish: allow, event.consume: allow, cache.read: allow,
+                   cache.write: allow, filesystem.read: allow, filesystem.write: allow, environment.read: allow,
+                   secret.read: allow, telemetry.emit: allow, concurrency.spawn: deny}
+    delegate_to: []

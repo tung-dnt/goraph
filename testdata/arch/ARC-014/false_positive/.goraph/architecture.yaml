@@ -1,0 +1,5 @@
+# Another package's WriteFile, and a variable named os, are not os.WriteFile.
+version: 1
+extends: domain-cqrs
+domains:
+  hrm: []

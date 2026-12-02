@@ -1,0 +1,12 @@
+# The word go in a string, a comment and a name is not a go statement.
+version: 1
+layers:
+  queries:
+    match: [internal/queries]
+    allow_imports: [stdlib]
+    capabilities: {database.read: allow, concurrency.spawn: deny}
+  server:
+    match: [internal/server]
+    allow_imports: [stdlib, any.queries]
+    capabilities: {concurrency.spawn: allow}
+    delegate_to: [queries]

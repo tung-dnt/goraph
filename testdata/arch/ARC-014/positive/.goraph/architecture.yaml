@@ -1,0 +1,5 @@
+# A workflow writes a file. The profile binds os.WriteFile to filesystem.write, which only external may do.
+version: 1
+extends: domain-cqrs
+domains:
+  hrm: []

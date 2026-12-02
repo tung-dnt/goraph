@@ -1,0 +1,58 @@
+# stdlib: what a call of the standard library does, shipped once. Every built-in profile starts with these bindings, a
+# repository's own capability_bindings add to them, and a policy that extends no profile has none of them.
+#
+# A binding names an import path, a symbol and the capabilities a call of the symbol has (schemas/architecture.schema.json).
+# It matches the function the compiler resolved, so an import alias changes nothing, and a method value, or a function
+# that is only referred to, counts as much as a call. A call through an interface or a function value, such as the Write
+# of an io.Writer that is an *os.File, is not followed: the effect is seen where the file is made.
+#
+# A go statement is concurrency.spawn without a binding. The standard library's helpers that start one, such as
+# time.AfterFunc (Lean Go's request timeout uses it to cancel a context), are not bound here: a repository that wants
+# them judged binds them.
+capability_bindings:
+  # Running another program.
+  - {package: os/exec, capabilities: [process.execute]}
+  - {package: os, symbol: StartProcess, capabilities: [process.execute]}
+  - {package: syscall, symbol: Exec, capabilities: [process.execute]}
+  - {package: syscall, symbol: ForkExec, capabilities: [process.execute]}
+  - {package: syscall, symbol: StartProcess, capabilities: [process.execute]}
+
+  # Changing the file system. OpenFile counts as a write: it is how a file is appended to, and os.Open reads.
+  - {package: os, symbol: WriteFile, capabilities: [filesystem.write]}
+  - {package: os, symbol: Create, capabilities: [filesystem.write]}
+  - {package: os, symbol: CreateTemp, capabilities: [filesystem.write]}
+  - {package: os, symbol: OpenFile, capabilities: [filesystem.write]}
+  - {package: os, symbol: Remove, capabilities: [filesystem.write]}
+  - {package: os, symbol: RemoveAll, capabilities: [filesystem.write]}
+  - {package: os, symbol: Rename, capabilities: [filesystem.write]}
+  - {package: os, symbol: Mkdir, capabilities: [filesystem.write]}
+  - {package: os, symbol: MkdirAll, capabilities: [filesystem.write]}
+  - {package: os, symbol: MkdirTemp, capabilities: [filesystem.write]}
+  - {package: os, symbol: Truncate, capabilities: [filesystem.write]}
+  - {package: os, symbol: Chmod, capabilities: [filesystem.write]}
+  - {package: os, symbol: Chown, capabilities: [filesystem.write]}
+  - {package: os, symbol: Chtimes, capabilities: [filesystem.write]}
+  - {package: os, symbol: Symlink, capabilities: [filesystem.write]}
+  - {package: os, symbol: Link, capabilities: [filesystem.write]}
+  - {package: io/ioutil, symbol: WriteFile, capabilities: [filesystem.write]}
+
+  # Calling out over the network. Listening is network.inbound, which no standard library binding claims.
+  - {package: net/http, symbol: Get, capabilities: [network.outbound]}
+  - {package: net/http, symbol: Head, capabilities: [network.outbound]}
+  - {package: net/http, symbol: Post, capabilities: [network.outbound]}
+  - {package: net/http, symbol: PostForm, capabilities: [network.outbound]}
+  - {package: net/http, symbol: Client.Do, capabilities: [network.outbound]}
+  - {package: net/http, symbol: Client.Get, capabilities: [network.outbound]}
+  - {package: net/http, symbol: Client.Head, capabilities: [network.outbound]}
+  - {package: net/http, symbol: Client.Post, capabilities: [network.outbound]}
+  - {package: net/http, symbol: Client.PostForm, capabilities: [network.outbound]}
+  - {package: net, symbol: Dial, capabilities: [network.outbound]}
+  - {package: net, symbol: DialTimeout, capabilities: [network.outbound]}
+  - {package: net, symbol: Dialer.Dial, capabilities: [network.outbound]}
+  - {package: net, symbol: Dialer.DialContext, capabilities: [network.outbound]}
+
+  # Reading the environment of the process.
+  - {package: os, symbol: Getenv, capabilities: [environment.read]}
+  - {package: os, symbol: LookupEnv, capabilities: [environment.read]}
+  - {package: os, symbol: Environ, capabilities: [environment.read]}
+  - {package: os, symbol: ExpandEnv, capabilities: [environment.read]}

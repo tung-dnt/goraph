@@ -8,7 +8,10 @@ capability: concurrency.spawn
 execution: {tiers: [commit, ci]}
 remediation: {strategy: agent, guidance: "Leaves are synchronous; move concurrency to an approved lifecycle-managed mechanism."}
 limitations:
-  - Checks leaf packages only until capability policy lands (V3).
+  - "The detector named above, with the fixtures below, is internal/verify's: it checks the leaf packages of a Goraph workspace only, until verify moves to arch check's capability detector. The schema holds one fixtures block per rule, so the fixtures of arch check's detector are testdata/arch/CON-002 (run by TestFixtures in internal/arch) and TestGoStatementInABusinessLayerFailsAndTheServerMaySpawn."
+  - "goraph arch check reports a go statement in every layer whose capabilities do not list concurrency.spawn, whether the statement is in the layer's code or in a function of the module that it calls and does not delegate to. Lean Go's profile lets only the server layer spawn."
+  - "Only go statements are seen. A goroutine that the standard library or a third party starts for the caller (time.AfterFunc, errgroup, sync.WaitGroup.Go) is not, unless a repository binds the function to concurrency.spawn. A call of a function of the module passes on what the callee does unless the caller's layer lists the callee's layer under delegate_to, and a function literal belongs to the function that holds it."
+  - "A call through an interface of the module, or of a function value, is UNKNOWN when a candidate starts a goroutine and the layer denies it. Interfaces of the standard library and of third-party modules, types declared inside a function, and generic types are not followed. Tests and files that the host platform's default build leaves out are not read. A package that does not type-check is read as far as it resolves."
 exceptions: {allowed: true, approval_required: true, expiration_required: true}
 fixtures:
   positive: testdata/reject/leaf-goroutine

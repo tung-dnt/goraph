@@ -1,0 +1,12 @@
+# A goroutine in a test file of the queries package is not read: tests are outside the check, as they are for go list.
+version: 1
+layers:
+  queries:
+    match: [internal/queries]
+    allow_imports: [stdlib]
+    capabilities: {database.read: allow, concurrency.spawn: deny}
+  server:
+    match: [internal/server]
+    allow_imports: [stdlib, any.queries]
+    capabilities: {concurrency.spawn: allow}
+    delegate_to: [queries]

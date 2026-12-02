@@ -22,6 +22,11 @@ const File = ".goraph/architecture.yaml"
 //go:embed profiles/*.yaml
 var profiles embed.FS
 
+// stdlibBindings is what the standard library does, shipped once: every profile includes it.
+//
+//go:embed bindings/stdlib.yaml
+var stdlibBindings []byte
+
 // ConfigError is a configuration problem: exit 2 (ADR 0012).
 type ConfigError struct{ Msg string }
 
@@ -38,25 +43,32 @@ type document struct {
 	Layers             map[string]layerDoc `yaml:"layers"`
 	Domains            map[string][]string `yaml:"domains"`
 	Forbid             []forbidDoc         `yaml:"forbid"`
-	CapabilityBindings []any               `yaml:"capability_bindings"`
+	CapabilityBindings []bindingDoc        `yaml:"capability_bindings"`
 
 	exclude []Pattern // Exclude parsed, in the document it was written in, so that an error names the right index
 }
 
 type layerDoc struct {
-	Match        []string       `yaml:"match"`
-	Except       []string       `yaml:"except"`
-	AllowImports []string       `yaml:"allow_imports"`
-	DenyImports  []string       `yaml:"deny_imports"`
-	Required     bool           `yaml:"required"`
-	Capabilities map[string]any `yaml:"capabilities"`
-	Owner        string         `yaml:"owner"`
+	Match        []string          `yaml:"match"`
+	Except       []string          `yaml:"except"`
+	AllowImports []string          `yaml:"allow_imports"`
+	DenyImports  []string          `yaml:"deny_imports"`
+	Required     bool              `yaml:"required"`
+	Capabilities map[string]string `yaml:"capabilities"`
+	DelegateTo   []string          `yaml:"delegate_to"`
+	Owner        string            `yaml:"owner"`
 }
 
 type forbidDoc struct {
 	Prefix string   `yaml:"prefix"`
 	OnlyIn []string `yaml:"only_in"`
 	Reason string   `yaml:"reason"`
+}
+
+type bindingDoc struct {
+	Package      string   `yaml:"package"`
+	Symbol       string   `yaml:"symbol"`
+	Capabilities []string `yaml:"capabilities"`
 }
 
 var (
@@ -126,7 +138,23 @@ func profile(name string) (*document, error) {
 	if doc.Extends != "" {
 		return nil, configErr("%s profile extends %s: a repository extends at most one profile", name, doc.Extends)
 	}
+	std, err := stdlib()
+	if err != nil {
+		return nil, err
+	}
+	doc.CapabilityBindings = slices.Concat(std, doc.CapabilityBindings)
 	return doc, nil
+}
+
+// stdlib reads the bindings of the standard library, which every profile starts with.
+func stdlib() ([]bindingDoc, error) {
+	var file struct {
+		Bindings []bindingDoc `yaml:"capability_bindings"`
+	}
+	if err := yamlx.LoadFile("bindings/stdlib.yaml", stdlibBindings, &file); err != nil {
+		return nil, &ConfigError{err.Error()}
+	}
+	return file.Bindings, nil
 }
 
 func decode(name string, data []byte) (*document, error) {
@@ -152,8 +180,8 @@ func decode(name string, data []byte) (*document, error) {
 	return &doc, nil
 }
 
-// merge lays over on base: a layer of over replaces the layer of that name, and exclude, forbid and the edges of
-// every domain add up.
+// merge lays over on base: a layer of over replaces the layer of that name, and exclude, forbid, capability
+// bindings and the edges of every domain add up.
 func merge(base, over *document) *document {
 	out := &document{
 		Version: 1,
@@ -182,9 +210,6 @@ func merge(base, over *document) *document {
 func (d *document) build(name string) (*Policy, error) {
 	fail := func(key, format string, args ...any) error {
 		return configErr("%s: %s: %s", name, key, fmt.Sprintf(format, args...))
-	}
-	if len(d.CapabilityBindings) > 0 {
-		return nil, fail("capability_bindings", "capability checks arrive with V3; remove the bindings for now")
 	}
 	if len(d.Layers) == 0 {
 		return nil, fail("layers", "declare a layer, or extend a profile")
@@ -231,6 +256,21 @@ func (d *document) build(name string) (*Policy, error) {
 			}
 		}
 	}
+	for _, l := range p.Layers {
+		for i, to := range l.DelegateTo {
+			if _, ok := p.layer(to); !ok {
+				return nil, fail(fmt.Sprintf("layers.%s.delegate_to[%d]", l.Name, i), "unknown layer %q", to)
+			}
+		}
+	}
+
+	for i, b := range d.CapabilityBindings {
+		bind, err := b.build(fmt.Sprintf("capability_bindings[%d]", i), fail)
+		if err != nil {
+			return nil, err
+		}
+		p.Bindings = append(p.Bindings, bind)
+	}
 
 	for _, f := range d.Forbid {
 		for _, in := range f.OnlyIn {
@@ -248,16 +288,27 @@ func (ld layerDoc) build(name string, fail func(key, format string, args ...any)
 	if !layerName.MatchString(name) {
 		return Layer{}, fail(key, "a layer name is lower-case letters, digits and underscores, starting with a letter")
 	}
-	if len(ld.Capabilities) > 0 {
-		return Layer{}, fail(key+".capabilities", "capability checks arrive with V3; remove them for now")
-	}
 	if ld.Owner != "" && !slices.Contains(owners, ld.Owner) {
 		return Layer{}, fail(key+".owner", "%q is not one of %s", ld.Owner, strings.Join(owners, ", "))
 	}
 	if len(ld.Match) == 0 {
 		return Layer{}, fail(key+".match", "a layer needs at least one pattern")
 	}
-	l := Layer{Name: name, Required: ld.Required, Owner: ld.Owner}
+	l := Layer{Name: name, Required: ld.Required, Owner: ld.Owner, Capabilities: map[Capability]bool{}, DelegateTo: slices.Clone(ld.DelegateTo)}
+	for _, k := range slices.Sorted(maps.Keys(ld.Capabilities)) {
+		c, err := ParseCapability(k)
+		if err != nil {
+			return Layer{}, fail(key+".capabilities", "%v", err)
+		}
+		switch ld.Capabilities[k] {
+		case "allow":
+			l.Capabilities[c] = true
+		case "deny":
+			l.Capabilities[c] = false
+		default:
+			return Layer{}, fail(key+".capabilities."+k, "%q is not allow or deny", ld.Capabilities[k])
+		}
+	}
 	for _, group := range []struct {
 		field string
 		src   []string
@@ -309,7 +360,30 @@ func parseRef(s string) (ImportRef, error) {
 	case strings.HasPrefix(s, "any.") && layerName.MatchString(s[len("any."):]):
 		return Any{Layer: s[len("any."):]}, nil
 	case strings.HasPrefix(s, "approved."):
-		return nil, fmt.Errorf("%q: approved groups arrive with V3", s)
+		return nil, fmt.Errorf("%q: approved groups are not supported", s)
 	}
 	return nil, fmt.Errorf("%q is not stdlib, stdlib:<path>, thirdparty, self.<layer>, any.<layer> or module:<prefix>", s)
+}
+
+// build checks one capability binding; key names it in an error.
+func (b bindingDoc) build(key string, fail func(key, format string, args ...any) error) (Binding, error) {
+	if !pathChars.MatchString(b.Package) || strings.Trim(b.Package, "/") != b.Package {
+		return Binding{}, fail(key+".package", "%q is not an import path", b.Package)
+	}
+	sym, err := parseSymbol(b.Symbol)
+	if err != nil {
+		return Binding{}, fail(key+".symbol", "%v", err)
+	}
+	if len(b.Capabilities) == 0 {
+		return Binding{}, fail(key+".capabilities", "name at least one capability")
+	}
+	out := Binding{Package: b.Package, Symbol: b.Symbol, sym: sym}
+	for i, s := range b.Capabilities {
+		c, err := ParseCapability(s)
+		if err != nil {
+			return Binding{}, fail(fmt.Sprintf("%s.capabilities[%d]", key, i), "%v", err)
+		}
+		out.Caps = append(out.Caps, c)
+	}
+	return out, nil
 }

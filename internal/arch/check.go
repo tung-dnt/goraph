@@ -22,8 +22,9 @@ type Options struct{ Profile string }
 
 const listTimeout = 5 * time.Minute
 
-// Check classifies every package of the module at root and judges every import against the policy. It changes
-// nothing in the repository. A *ConfigError means exit 2; a tool failure is an ERROR validator inside the report.
+// Check classifies every package of the module at root, judges every import against the policy, and judges what the
+// code of every layer does against what the layer allows. It changes nothing in the repository. A *ConfigError means
+// exit 2; a tool failure is an ERROR validator inside the report.
 func Check(ctx context.Context, root, version string, opts Options) (*diag.Report, error) {
 	if _, err := os.Stat(filepath.Join(root, "go.mod")); err != nil {
 		// shortcut: one module at the repository root, as guard does; go.work and nested modules arrive with V8.
@@ -56,6 +57,10 @@ func Check(ctx context.Context, root, version string, opts Options) (*diag.Repor
 
 	c := &checker{pol: pol, reg: reg, rep: rep, root: root, module: module, classified: map[string][]Class{}}
 	c.run(pkgs)
+	if err := c.effects(ctx); err != nil {
+		v.Status, v.Message = diag.Error, err.Error()
+		return rep, nil
+	}
 
 	v.Status = diag.Pass
 	for _, d := range rep.Diagnostics {
@@ -63,7 +68,7 @@ func Check(ctx context.Context, root, version string, opts Options) (*diag.Repor
 			v.Status = diag.Fail
 		}
 	}
-	v.Message = fmt.Sprintf("%d packages, %d imports judged", len(pkgs), c.judged)
+	v.Message = fmt.Sprintf("%d packages, %d imports judged, %d functions analyzed", len(pkgs), c.judged, c.functions)
 	rep.Sort()
 	return rep, nil
 }
@@ -76,6 +81,7 @@ type checker struct {
 	module     string
 	classified map[string][]Class // by module-relative path
 	judged     int
+	functions  int
 }
 
 func (c *checker) classes(rel string) []Class {
@@ -217,6 +223,10 @@ func (c *checker) importSites(p pkg) map[string][]diag.Location {
 
 // finding records one diagnostic; its fingerprint is the rule, fpFile, the location's symbol and fpText.
 func (c *checker) finding(id string, status diag.Status, message string, loc diag.Location, fpFile, fpText string) {
+	c.rep.Add(c.newFinding(id, status, message, loc, fpFile, fpText))
+}
+
+func (c *checker) newFinding(id string, status diag.Status, message string, loc diag.Location, fpFile, fpText string) diag.Diagnostic {
 	rule := c.reg.Get(id)
 	d := diag.Diagnostic{
 		RuleID:      id,
@@ -230,5 +240,5 @@ func (c *checker) finding(id string, status diag.Status, message string, loc dia
 	if rule.Remediation != nil {
 		d.Remediation = &diag.Remediation{Strategy: rule.Remediation.Strategy, Instruction: rule.Remediation.Guidance}
 	}
-	c.rep.Add(d)
+	return d
 }

@@ -1,0 +1,21 @@
+id: ARC-005
+name: query-mutation
+category: architecture
+severity: error
+status: implemented
+detector: {engine: go-types, analyzer: arch-capability}
+capability: database.write
+execution: {tiers: [commit, ci]}
+remediation: {strategy: agent, guidance: "Move the mutation to a layer that declares database.write, such as commands, and reach it through a layer this one delegates to; or declare the capability under layers.<name>.capabilities in .goraph/architecture.yaml."}
+limitations:
+  - A call is a database write only where capability_bindings binds the function, as the sqlc Queries of a repository are bound in its policy. Nothing is read from names or SQL, so a write through an SDK that no binding names is not seen. SSA, reflection, unsafe, cgo and the inside of third-party code are out of reach.
+  - Judges every layer that does not list database.write under its capabilities, not only a layer of queries. database.raw_sql and database.schema_modify are reported as ARC-014, since this rule names database.write.
+  - A call of a function of the module passes on what the callee does, unless the caller's layer lists the callee's layer under delegate_to, which trusts that layer's code behind an unbound function. A call into a package that no layer claims passes it on regardless. A function literal's effects belong to the function that holds it.
+  - A call through an interface of the module, or of a function value, is UNKNOWN when a candidate has the capability the layer denies. A candidate is a type of the module that implements the interface, or a function of the module that is used as a value of that type. Interfaces of the standard library and of third-party modules, types declared inside a function, and generic types are not followed.
+  - Reads the files of the host platform's default build, tests excluded. A package that does not type-check is read as far as it resolves, and type errors are not reported; but a package that capability_bindings binds and that does not resolve (a module that is not downloaded) is UNKNOWN at the import of it, for each capability the layer denies.
+exceptions: {allowed: true, approval_required: true, expiration_required: true}
+fixtures:
+  positive: testdata/arch/ARC-005/positive
+  negative: testdata/arch/ARC-005/negative
+  boundary: testdata/arch/ARC-005/boundary
+  false_positive: testdata/arch/ARC-005/false_positive

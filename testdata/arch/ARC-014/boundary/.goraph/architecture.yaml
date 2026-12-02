@@ -1,0 +1,5 @@
+# A reference is a call that has not happened yet, and an import alias changes nothing: the workflow only returns os.WriteFile, imported as fs.
+version: 1
+extends: domain-cqrs
+domains:
+  hrm: []

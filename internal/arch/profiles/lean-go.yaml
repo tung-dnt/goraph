@@ -14,20 +14,46 @@
 # reports ARC-016 for it, with a hint to list the name.
 #
 # A command with an edge of its own (cmdAllowed, :36-38) is a layer of the repository. The repository's cmd layer
-# replaces the one below, to carve that command out of it:
+# replaces the one below, to carve that command out of it. A layer replaces the profile's layer whole, so the
+# capabilities and delegate_to of cmd are written again, and cmd_admin, which writes the users, also may write:
 #
 #   layers:
 #     cmd:
 #       match: [cmd/**]
 #       except: [cmd/admin]
 #       allow_imports: [stdlib, thirdparty, any.server, any.paths, any.pkg, any.pkg_web, any.external]
+#       capabilities: {environment.read: allow}
+#       delegate_to: [server]
 #     cmd_admin:
 #       match: [cmd/admin]
 #       allow_imports: [stdlib, thirdparty, any.server, any.paths, any.pkg, any.pkg_web, any.external,
 #                       "module:<module path>/internal/auth/domain"]
+#       capabilities: {environment.read: allow, database.write: allow}
+#       delegate_to: [server]
 #
 # A layer decides what its packages may import, so a rule of the test that forbids something is a layer that does
 # not allow it. module: matches an import path and everything below it, the standard library included.
+#
+# Capabilities. A layer also says what its own code may do, which go/types finds: a go statement, and a call or a
+# reference of a symbol that capability_bindings binds. A capability that a layer does not list is denied, and the
+# check reports it as ARC-005 (database.write), CON-002 (concurrency.spawn) or ARC-014 (the rest), whether the
+# layer's code has the effect itself or through a function it calls. delegate_to lists the layers whose effects stop
+# at the call: a handler that calls the business root is not charged with the root's database writes. The profile
+# follows Lean Go's conventions (lean-go-audit.md section 5): only the process owner spawns, so only server may
+# start a goroutine (run.go serves in one); the business root reads and writes the database, and the handlers
+# reach it through the root.
+#
+# The standard library's symbols are bound once for every profile (bindings/stdlib.yaml). The profile cannot name
+# the sqlc Queries of internal/external/db, since it cannot know the module path, so a repository adds them, and
+# without them no layer has a database effect:
+#
+#   capability_bindings:
+#     - {package: <module path>/internal/external/db, symbol: "Queries.Create*", capabilities: [database.write]}
+#     - {package: <module path>/internal/external/db, symbol: "Queries.Update*", capabilities: [database.write]}
+#     - {package: <module path>/internal/external/db, symbol: "Queries.Delete*", capabilities: [database.write]}
+#     - {package: <module path>/internal/external/db, symbol: "Queries.Get*", capabilities: [database.read]}
+#     - {package: <module path>/internal/external/db, symbol: "Queries.List*", capabilities: [database.read]}
+#     - {package: <module path>/internal/external/db, symbol: "Queries.Count*", capabilities: [database.read]}
 #
 # Where the profile differs from the test (internal/arch tests pin each):
 #   - A package outside cmd, internal, pkg and public, and internal/pkg, is in no layer (ARC-016). The test lets the
@@ -47,6 +73,9 @@ layers:
   cmd:
     match: [cmd/**]
     allow_imports: [stdlib, thirdparty, any.server, any.paths, any.pkg, any.pkg_web, any.external]
+    # main hands os.Getenv to server.Run, and what the program does is the server's.
+    capabilities: {environment.read: allow}
+    delegate_to: [server]
 
   # internal/server and below, its paths excepted, is free to import any package of the module (:300-301).
   server:
@@ -54,35 +83,59 @@ layers:
     except: [internal/server/paths]
     allow_imports: [stdlib, thirdparty, any.server, any.paths, any.ui, any.external, any.pkg, any.pkg_web, any.public,
                     any.root, any.rules, any.adapters]
+    # The process owner: it starts the goroutines (run.go serves in one), reads the environment and listens. The test
+    # server in this layer (internal/server/servertest) also calls out, and creates accounts. What it composes is
+    # not charged to it.
+    capabilities: {concurrency.spawn: allow, database.read: allow, database.write: allow, environment.read: allow,
+                   network.inbound: allow, network.outbound: allow}
+    delegate_to: [adapters, external, paths, pkg, pkg_web, public, root, rules, ui]
 
   # internal/server/paths is a leaf: it imports nothing of this module (:298-299).
   paths:
     match: [internal/server/paths]
     allow_imports: [stdlib, thirdparty]
+    capabilities: {}
+    delegate_to: []
 
   # internal/ui imports no domain and nothing of internal/server but its paths (:294-297).
   ui:
     match: [internal/ui/**]
     allow_imports: [stdlib, thirdparty, any.paths, any.ui, any.external, any.pkg, any.pkg_web, any.public]
+    capabilities: {}
+    delegate_to: []
 
   # pkg and internal/external import no domain, no internal/server and no internal/ui (:290-293).
   external:
     match: [internal/external/**]
     allow_imports: &shared [stdlib, thirdparty, any.external, any.pkg, any.pkg_web, any.public]
+    # Infrastructure: the database and the SDK adapters, where the effects of the program happen.
+    capabilities: {database.read: allow, database.write: allow, database.raw_sql: allow, transaction.manage: allow,
+                   network.outbound: allow, event.publish: allow, event.consume: allow, cache.read: allow,
+                   cache.write: allow, filesystem.read: allow, filesystem.write: allow, environment.read: allow,
+                   secret.read: allow, telemetry.emit: allow, concurrency.spawn: deny}
+    delegate_to: []
   pkg:
     match: [pkg/**]
     except: &web [pkg/htmx/**, pkg/httperr/**, pkg/middleware/**, pkg/msg/**, pkg/redirect/**, pkg/session/**]
     allow_imports: *shared
+    # Configuration and the test database read the environment.
+    capabilities: {environment.read: allow}
+    delegate_to: []
   # The helpers that speak to the visitor: only the adapters of a domain use them (presentationImports, :67-78).
   pkg_web:
     match: *web
     allow_imports: *shared
+    # The middleware that loads the user reads the database.
+    capabilities: {database.read: allow}
+    delegate_to: []
 
   # Everything else the repository serves from Go: the embedded assets. The test lets a package outside the layers
   # above import anything but a domain (:309-312).
   public:
     match: [public/**]
     allow_imports: [stdlib, thirdparty, any.server, any.paths, any.ui, any.external, any.pkg, any.pkg_web, any.public]
+    capabilities: {}
+    delegate_to: []
 
   # internal/<domain> is three flat packages (misplaced, :245-264; every domain is a package, :116-118):
   # the business root, its rules in domain/ and its presentation in adapters/.
@@ -93,16 +146,26 @@ layers:
     required: true
     allow_imports: [stdlib, thirdparty, any.rules, any.root, any.external, any.pkg, any.public]
     deny_imports: ["module:net/http", "module:maragu.dev/gomponents"]
+    # The business: it reads and writes through the sqlc Queries of internal/external, which is a seam it may call.
+    capabilities: {database.read: allow, database.write: allow, concurrency.spawn: deny}
+    delegate_to: [external]
   # The rules are pure besides: no JSON, no database, only the rules of a domain (:368-375).
   rules:
     match: ["internal/{domain}/domain"]
     allow_imports: [stdlib, thirdparty, any.rules, any.pkg, any.public]
     deny_imports: ["module:net/http", "module:maragu.dev/gomponents", "module:encoding/json"]
+    # Pure: nothing happens in the rules of a domain.
+    capabilities: {}
+    delegate_to: []
   # The adapters are held to nothing here; a domain imports nothing of internal/server but its paths (:303-305).
   adapters:
     match: ["internal/{domain}/adapters"]
     allow_imports: [stdlib, thirdparty, any.root, any.rules, any.adapters, any.paths, any.ui, any.external, any.pkg,
                     any.pkg_web, any.public]
+    # A handler reads the request and answers, and has the business root do the rest: it does not touch the database
+    # itself, nor start a goroutine.
+    capabilities: {concurrency.spawn: deny, database.read: deny, database.write: deny}
+    delegate_to: [root]
 
 forbid:
   # The libraries the standard library replaced (bannedLibraries, :44-49, :272-276).

@@ -1,0 +1,16 @@
+# The queries layer may read but not write, and a query calls the store's bound SaveBalance.
+version: 1
+domains:
+  billing: []
+layers:
+  queries:
+    match: ["internal/{domain}/queries"]
+    allow_imports: [stdlib, self.store]
+    capabilities: {database.read: allow, database.write: deny}
+  store:
+    match: ["internal/{domain}/store"]
+    allow_imports: [stdlib]
+    capabilities: {database.read: allow, database.write: allow}
+capability_bindings:
+  - {package: example.com/fx/internal/billing/store, symbol: "Store.Save*", capabilities: [database.write]}
+  - {package: example.com/fx/internal/billing/store, symbol: "Store.Load*", capabilities: [database.read]}

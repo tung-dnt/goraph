@@ -1,0 +1,12 @@
+# A query starts a goroutine, which the queries layer does not allow.
+version: 1
+layers:
+  queries:
+    match: [internal/queries]
+    allow_imports: [stdlib]
+    capabilities: {database.read: allow, concurrency.spawn: deny}
+  server:
+    match: [internal/server]
+    allow_imports: [stdlib, any.queries]
+    capabilities: {concurrency.spawn: allow}
+    delegate_to: [queries]

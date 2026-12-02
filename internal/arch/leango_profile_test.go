@@ -8,22 +8,36 @@ import (
 
 const leanGoModule = "github.com/tung-dnt/lean-go"
 
-// leanGoPolicy is the .goraph/architecture.yaml a Lean Go repository adds: its domains, and cmd/admin's edge
-// to the rules of auth (architecture_test.go: domains and cmdAllowed). domains is YAML.
+// leanGoPolicy is the .goraph/architecture.yaml a Lean Go repository adds: its domains, cmd/admin's edge to the rules
+// of auth (architecture_test.go: domains and cmdAllowed), and the sqlc Queries of internal/external/db, which the
+// profile cannot name without the module path. domains is YAML. A layer replaces the profile's whole, so cmd and
+// cmd_admin say again what the profile gives cmd: what they may do, and that what the server does is not theirs.
 func leanGoPolicy(module, domains string) string {
+	db := module + "/internal/external/db"
 	return fmt.Sprintf(`version: 1
 extends: lean-go
-domains: %s
+domains: %[2]s
 layers:
   cmd:
     match: [cmd/**]
     except: [cmd/admin]
     allow_imports: [stdlib, thirdparty, any.server, any.paths, any.pkg, any.pkg_web, any.external]
+    capabilities: {environment.read: allow}
+    delegate_to: [server]
   cmd_admin:
     match: [cmd/admin]
     allow_imports: [stdlib, thirdparty, any.server, any.paths, any.pkg, any.pkg_web, any.external,
-                    "module:%s/internal/auth/domain"]
-`, domains, module)
+                    "module:%[1]s/internal/auth/domain"]
+    capabilities: {environment.read: allow, database.write: allow}
+    delegate_to: [server]
+capability_bindings:
+  - {package: %[3]s, symbol: "Queries.Create*", capabilities: [database.write]}
+  - {package: %[3]s, symbol: "Queries.Update*", capabilities: [database.write]}
+  - {package: %[3]s, symbol: "Queries.Delete*", capabilities: [database.write]}
+  - {package: %[3]s, symbol: "Queries.Get*", capabilities: [database.read]}
+  - {package: %[3]s, symbol: "Queries.List*", capabilities: [database.read]}
+  - {package: %[3]s, symbol: "Queries.Count*", capabilities: [database.read]}
+`, module, domains, db)
 }
 
 // TestLeanGoProfileJudgesLikeItsTest replays what Lean Go's architecture test asserts of its judging functions

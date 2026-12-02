@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/tung-dnt/goraph/internal/diag"
 )
@@ -333,5 +334,126 @@ func plantFile(t *testing.T, tree string, p plant) {
 	}
 	if err := os.WriteFile(filepath.Join(dir, "zz_plant.go"), []byte(b.String()), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// effectPlant is a violation of the capabilities of the lean-go profile, planted in a copy of Lean Go as files with
+// bodies, which the architecture test does not look at: the rules of internal/architecture_test.go are about imports.
+type effectPlant struct {
+	name   string
+	files  map[string]string
+	policy func(string) string // changes the repository's policy
+	want   []string
+}
+
+// TestLeanGoCapabilities holds the capabilities of the lean-go profile to Lean Go at leanGoCommit: with the policy
+// a Lean Go repository adds (leanGoPolicy) its code has no finding, the goroutine of the server (run.go) allowed,
+// and a goroutine in a domain, a database write in a layer that denies it, and a wrapper that reaches a write
+// through a layer that may write each fail with the rule that names them. The server's goroutine is allowed by the
+// profile, not missed: a policy that denies the server layer to spawn fails it. It is skipped without GORAPH_LEANGO.
+func TestLeanGoCapabilities(t *testing.T) {
+	repo := os.Getenv("GORAPH_LEANGO")
+	if repo == "" {
+		t.Skip("set GORAPH_LEANGO to a Lean Go clone to check its capabilities")
+	}
+	base := extractLeanGo(t, repo)
+	m := leanGoModule + "/"
+	const domains = "{auth: [], note: []}"
+
+	t.Run("unchanged", func(t *testing.T) {
+		tree := leanGoCopy(t, base, domains)
+		start := time.Now()
+		rep := check(t, tree, Options{})
+		t.Logf("arch check on Lean Go: %s, %s", time.Since(start).Round(time.Millisecond), rep.Validators[0].Message)
+		if rep.Validators[0].Status == diag.Error {
+			t.Fatalf("arch check did not run: %s", rep.Validators[0].Message)
+		}
+		if got := verdicts(rep); len(got) != 0 {
+			t.Fatalf("Lean Go itself: %q", got)
+		}
+	})
+
+	serverMaySpawnNot := func(policy string) string {
+		return strings.Replace(policy, "capability_bindings:", `  server:
+    match: [internal/server/**]
+    except: [internal/server/paths]
+    allow_imports: [stdlib, thirdparty, any.server, any.paths, any.ui, any.external, any.pkg, any.pkg_web, any.public,
+                    any.root, any.rules, any.adapters]
+    capabilities: {database.read: allow, database.write: allow, environment.read: allow, network.inbound: allow,
+                   network.outbound: allow}
+    delegate_to: [adapters, external, paths, pkg, pkg_web, public, root, rules, ui]
+capability_bindings:`, 1)
+	}
+	for _, p := range []effectPlant{
+		{
+			name:  "a goroutine in a domain",
+			files: map[string]string{"internal/note/zz_plant.go": "package note\n\nfunc plantGoroutine() { go func() {}() }\n"},
+			want:  in("fail CON-002 internal/note.plantGoroutine"),
+		},
+		{
+			name: "a database write, and a read, in the adapters, which reach the database through the business root",
+			files: map[string]string{"internal/note/adapters/zz_plant.go": `package adapters
+
+import (
+	"context"
+
+	"` + m + `internal/external/db"
+)
+
+func plantWrite(ctx context.Context, q *db.Queries) { _, _ = q.DeleteNote(ctx, 1) }
+
+func plantRead(ctx context.Context, q *db.Queries) { _, _ = q.GetNote(ctx, 1) }
+`},
+			want: in("fail ARC-005 internal/note/adapters.plantWrite", "fail ARC-014 internal/note/adapters.plantRead"),
+		},
+		{
+			name: "a wrapper: the ui calls a helper of internal/external that writes",
+			files: map[string]string{
+				"internal/external/db/zz_plant.go": "package db\n\nimport \"context\"\n\nfunc Purge(ctx context.Context, q *Queries) error { _, err := q.DeleteNote(ctx, 1); return err }\n",
+				"internal/ui/zz_plant.go":          "package ui\n\nimport (\n\t\"context\"\n\n\t\"" + m + "internal/external/db\"\n)\n\nfunc plantWrapper(ctx context.Context, q *db.Queries) error { return db.Purge(ctx, q) }\n",
+			},
+			want: in("fail ARC-005 internal/ui.plantWrapper"),
+		},
+		{
+			name:  "the environment, read by the business root",
+			files: map[string]string{"internal/note/zz_plant.go": "package note\n\nimport \"os\"\n\nfunc plantEnv() string { return os.Getenv(\"X\") }\n"},
+			want:  in("fail ARC-014 internal/note.plantEnv"),
+		},
+		{
+			name:   "control: the server's goroutine, where the server layer may not spawn",
+			policy: serverMaySpawnNot,
+			want: in("fail CON-002 internal/server.Run", "fail CON-002 internal/server.serve", "fail CON-002 internal/server/servertest.Main",
+				"fail CON-002 internal/server/servertest.Start", "fail CON-002 internal/server/servertest.start"),
+		},
+	} {
+		t.Run(p.name, func(t *testing.T) {
+			tree := leanGoCopy(t, base, domains)
+			if p.policy != nil {
+				file := filepath.Join(tree, filepath.FromSlash(File))
+				data, err := os.ReadFile(file)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(file, []byte(p.policy(string(data))), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for name, src := range p.files {
+				file := filepath.Join(tree, filepath.FromSlash(name))
+				if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(file, []byte(src), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			rep := check(t, tree, Options{})
+			if got := verdicts(rep); !slices.Equal(got, slices.Sorted(slices.Values(p.want))) {
+				t.Errorf("findings %q, want %q", got, p.want)
+			}
+			if rep.ExitCode() != diag.ExitViolation {
+				t.Errorf("exit %d, want %d", rep.ExitCode(), diag.ExitViolation)
+			}
+		})
 	}
 }
