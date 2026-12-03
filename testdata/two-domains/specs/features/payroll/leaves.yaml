@@ -1,0 +1,2 @@
+leaves:
+  - {id: pay.salary.deduct-balance, kind: command, input: pay.amount, output: pay.amount}

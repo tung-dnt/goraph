@@ -1,0 +1,3 @@
+id: pay.amount
+fields:
+  - {name: days, type: int}

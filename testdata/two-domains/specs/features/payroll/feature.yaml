@@ -1,0 +1,4 @@
+id: pay.payroll
+owner: pay-team
+domain: pay
+operations: [pay.salary.approve]

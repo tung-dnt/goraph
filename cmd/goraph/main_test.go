@@ -213,6 +213,36 @@ func TestGenerateKeepsImplementedLeaf(t *testing.T) {
 	}
 }
 
+// Two domains generate side by side, each with a leaf and an operation named like the other's, under a policy that
+// lists both; the workspace builds and passes every check.
+func TestTwoDomains(t *testing.T) {
+	dir := fullCopy(t)
+	if err := copyOver(dir, "../../testdata/two-domains"); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := goraph(t, "-C", dir, "generate"); code != 0 {
+		t.Fatalf("generate: exit %d\n%s", code, out)
+	}
+	if got := read(t, filepath.Join(dir, ".goraph/architecture.yaml")); !strings.Contains(got, "domains:\n  hrm: []\n  pay: []\n") {
+		t.Errorf("the policy does not list both domains:\n%s", got)
+	}
+	for _, f := range []string{"internal/pay/domain/domain.go", "internal/pay/operations/approve.go", "internal/hrm/operations/approve.go"} {
+		if !exists(filepath.Join(dir, f)) {
+			t.Errorf("%s was not generated", f)
+		}
+	}
+	if code, rep := jsonReport(t, dir); code != 0 {
+		for _, d := range rep.Diagnostics {
+			if d.Status != diag.Pass {
+				t.Errorf("%s %s %s: %s", d.Status, d.RuleID, d.Location.File, d.Message)
+			}
+		}
+	}
+	if out, err := goCmd(dir, "build", "./..."); err != nil {
+		t.Errorf("go build: %v\n%s", err, out)
+	}
+}
+
 // TestRejectionSuite applies each testdata/reject/<case> overlay to a copy of examples/hrm.
 // expect lines: "delete <path>", "fail <rule> <symbol-or-file>", "warn <rule> <symbol-or-file>", "pass", "build",
 // "test <TestName>", or "validate <message>". A diagnostic is named by its rule and its symbol, or its file when it

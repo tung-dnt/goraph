@@ -211,6 +211,8 @@ Errors are declared in `feature.yaml` as `errors: [{id, message}]`, and each bec
 
 A `call` step binds every field of the leaf input exactly once. Each binding is an expression whose type must equal the field type. The compiler rejects a missing field, an extra field, and a type mismatch. In an expression, `input` is the operation input, and the ID of an earlier `call` step is that step's output.
 
+A workspace may hold several domains, one per feature's `domain` (not `server` or `external`, which are packages of the workspace). Every ID sits in the domain of a feature, and no ID refers to one of another domain: a record field, a leaf or operation input, output or error, and a called leaf stay in their own domain, and `.goraph/architecture.yaml` lists every domain with no edges, so ARC-003 rejects an import across domains in code too. Each domain gets its own six packages. Two IDs of one domain whose last segments generate the same file are rejected.
+
 ## Generated layout
 
 The graph profile of Lean Go uses six packages per domain, as proposal 03 specifies. Original Lean Go stays usable without Goraph.

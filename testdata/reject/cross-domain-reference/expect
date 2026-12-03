@@ -1,0 +1,1 @@
+validate pay.amount refers to hrm.leave-balance of domain hrm: a domain does not refer to another domain

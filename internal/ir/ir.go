@@ -4,6 +4,7 @@ package ir
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 )
 
 // Schema is the IR version written to .goraph/ir.json.
@@ -208,6 +209,16 @@ func Canonical(p *Program) ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// Domains are the domains of the features, sorted.
+func (p *Program) Domains() []string {
+	var ds []string
+	for _, f := range p.Features {
+		ds = append(ds, f.Domain)
+	}
+	slices.Sort(ds)
+	return slices.Compact(ds)
 }
 
 // Record finds a record by ID.

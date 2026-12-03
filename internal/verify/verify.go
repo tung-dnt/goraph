@@ -60,19 +60,13 @@ func pkgFiles(root, dir string) ([]source, error) {
 	return out, nil
 }
 
-type layout struct {
-	p   *ir.Program
-	dom string
-}
-
-func newLayout(p *ir.Program) layout          { return layout{p, p.Features[0].Domain} }
-func (l layout) dir(pkg string) string        { return "internal/" + l.dom + "/" + pkg }
-func (l layout) importPath(pkg string) string { return l.p.Module + "/" + l.dir(pkg) }
+// dir is the package pkg of domain dom.
+func dir(dom, pkg string) string { return "internal/" + dom + "/" + pkg }
 func leafPkg(k ir.LeafKind) string {
 	return map[ir.LeafKind]string{ir.LeafCommand: "commands", ir.LeafQuery: "queries"}[k]
 }
-func (l layout) leafPath(leaf ir.Leaf) string {
-	return l.dir(leafPkg(leaf.Kind)) + "/" + leaf.ID.FileName()
+func leafPath(leaf ir.Leaf) string {
+	return dir(leaf.ID.Domain(), leafPkg(leaf.Kind)) + "/" + leaf.ID.FileName()
 }
 
 // evidence is one piece of failing source.
@@ -145,57 +139,68 @@ func Implementation(root string, p *ir.Program, plan *gen.Plan) ([]diag.Diagnost
 		return nil, err
 	}
 	v := &verdicts{reg: reg}
-	l := newLayout(p)
-	for _, pkg := range []string{"commands", "queries"} {
-		files, err := pkgFiles(root, l.dir(pkg))
-		if err != nil {
-			return nil, err
-		}
-		byPath := map[string]source{}
-		for _, s := range files {
-			byPath[s.path] = s
-		}
-		declared := map[string]bool{}
-		for _, leaf := range p.Leaves {
-			if leafPkg(leaf.Kind) != pkg {
-				continue
-			}
-			declared[leaf.ID.FuncName()] = true
-			node, path := string(leaf.ID), l.leafPath(leaf)
-			s, ok := byPath[path]
-			if !ok {
-				miss := []evidence{{path: path, msg: "missing; run goraph generate"}}
-				v.check("GRF-003", node, path, "signature matches the IR", miss)
-				v.check("GRF-002", node, path, "no placeholder left", miss)
-				continue
-			}
-			v.check("GRF-003", node, path, "signature matches the IR", l.signature(s, leaf))
-			v.check("GRF-002", node, path, "no placeholder left", placeholders(s))
-		}
-
-		var undeclared []evidence
-		for _, s := range files {
-			for name, pos := range exported(s.file) {
-				if !declared[name] {
-					undeclared = append(undeclared, ev(s, pos, "exports "+name+", which no "+strings.TrimSuffix(pkg, "s")+" leaf in the IR declares"))
-				}
+	for _, dom := range p.Domains() {
+		for _, pkg := range []string{"commands", "queries"} {
+			if err := implementation(v, root, p, plan, dom, pkg); err != nil {
+				return nil, err
 			}
 		}
-		sortEvidence(undeclared)
-		v.check("ARC-020", l.dir(pkg), l.dir(pkg), "exports only declared leaves", undeclared)
-
-		var orphans []evidence
-		for _, s := range files {
-			if !slices.ContainsFunc(plan.Files, func(f gen.File) bool { return f.Path == s.path }) {
-				orphans = append(orphans, evidence{path: s.path, msg: "no leaf in the IR owns this file"})
-			}
-		}
-		v.check("ARC-022", "", l.dir(pkg), "every file belongs to a leaf", orphans)
 	}
 	return v.out, nil
 }
 
-func (l layout) signature(s source, leaf ir.Leaf) []evidence {
+// implementation checks the leaf package pkg of domain dom.
+func implementation(v *verdicts, root string, p *ir.Program, plan *gen.Plan, dom, pkg string) error {
+	pkgDir := dir(dom, pkg)
+	files, err := pkgFiles(root, pkgDir)
+	if err != nil {
+		return err
+	}
+	byPath := map[string]source{}
+	for _, s := range files {
+		byPath[s.path] = s
+	}
+	declared := map[string]bool{}
+	for _, leaf := range p.Leaves {
+		if leafPkg(leaf.Kind) != pkg || leaf.ID.Domain() != dom {
+			continue
+		}
+		declared[leaf.ID.FuncName()] = true
+		node, path := string(leaf.ID), leafPath(leaf)
+		s, ok := byPath[path]
+		if !ok {
+			miss := []evidence{{path: path, msg: "missing; run goraph generate"}}
+			v.check("GRF-003", node, path, "signature matches the IR", miss)
+			v.check("GRF-002", node, path, "no placeholder left", miss)
+			continue
+		}
+		v.check("GRF-003", node, path, "signature matches the IR", signature(p.Module, s, leaf))
+		v.check("GRF-002", node, path, "no placeholder left", placeholders(s))
+	}
+
+	var undeclared []evidence
+	for _, s := range files {
+		for name, pos := range exported(s.file) {
+			if !declared[name] {
+				undeclared = append(undeclared, ev(s, pos, "exports "+name+", which no "+strings.TrimSuffix(pkg, "s")+" leaf in the IR declares"))
+			}
+		}
+	}
+	sortEvidence(undeclared)
+	v.check("ARC-020", pkgDir, pkgDir, "exports only declared leaves", undeclared)
+
+	var orphans []evidence
+	for _, s := range files {
+		if !slices.ContainsFunc(plan.Files, func(f gen.File) bool { return f.Path == s.path }) {
+			orphans = append(orphans, evidence{path: s.path, msg: "no leaf in the IR owns this file"})
+		}
+	}
+	v.check("ARC-022", "", pkgDir, "every file belongs to a leaf", orphans)
+	return nil
+}
+
+func signature(module string, s source, leaf ir.Leaf) []evidence {
+	domainPath := module + "/" + dir(leaf.ID.Domain(), "domain")
 	name := leaf.ID.FuncName()
 	want := "func(domain." + leaf.Input.TypeName() + ") (domain." + leaf.Output.TypeName() + ", error)"
 	for _, d := range s.file.Decls {
@@ -207,8 +212,8 @@ func (l layout) signature(s source, leaf ir.Leaf) []evidence {
 		if got != want {
 			return []evidence{ev(s, fn.Pos(), "signature is "+got+", want "+want)}
 		}
-		if local := importName(s.file, l.importPath("domain")); local != "domain" {
-			return []evidence{ev(s, fn.Pos(), `"domain" must name `+l.importPath("domain"))}
+		if local := importName(s.file, domainPath); local != "domain" {
+			return []evidence{ev(s, fn.Pos(), `"domain" must name `+domainPath)}
 		}
 		return nil
 	}
@@ -327,25 +332,26 @@ func Conformance(root string, p *ir.Program) ([]diag.Diagnostic, error) {
 		return nil, err
 	}
 	v := &verdicts{reg: reg}
-	l := newLayout(p)
 	leafOf := map[string]ir.ID{}
 	for _, leaf := range p.Leaves {
-		leafOf[l.leafPath(leaf)] = leaf.ID
+		leafOf[leafPath(leaf)] = leaf.ID
 	}
 	pure := map[string][]evidence{}
 	at := map[string]string{} // node -> where its PASS points: the leaf file, or the package directory
-	for _, pkg := range []string{"commands", "queries"} {
-		files, err := pkgFiles(root, l.dir(pkg))
-		if err != nil {
-			return nil, err
-		}
-		for _, s := range files {
-			node, file := l.dir(pkg), l.dir(pkg)
-			if id, ok := leafOf[s.path]; ok {
-				node, file = string(id), s.path
+	for _, dom := range p.Domains() {
+		for _, pkg := range []string{"commands", "queries"} {
+			files, err := pkgFiles(root, dir(dom, pkg))
+			if err != nil {
+				return nil, err
 			}
-			pure[node] = append(pure[node], impurities(s)...)
-			at[node] = file
+			for _, s := range files {
+				node, file := dir(dom, pkg), dir(dom, pkg)
+				if id, ok := leafOf[s.path]; ok {
+					node, file = string(id), s.path
+				}
+				pure[node] = append(pure[node], impurities(s)...)
+				at[node] = file
+			}
 		}
 	}
 	for node, es := range pure { // a missing leaf was not read, so purity has no verdict for it: GRF-002 and GRF-003 fail it

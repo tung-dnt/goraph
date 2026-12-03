@@ -89,28 +89,26 @@ func (c *compiler) declare(ws *spec.Workspace) {
 	for _, o := range ws.Operations {
 		c.id(o.Pos, "operation", o.ID)
 	}
-	domains := map[string]bool{}
-	for _, f := range ws.Features {
-		domains[f.Domain] = true
-	}
 	if len(ws.Features) == 0 && len(ws.Records)+len(ws.Leaves)+len(ws.Operations) > 0 {
 		c.errs.Add(spec.Pos{File: "specs", Line: 1, Col: 1}, "records, leaves and operations need a feature that names their domain")
-	}
-	if len(domains) > 1 {
-		c.errs.Add(spec.Pos{File: "goraph.yaml", Line: 1, Col: 1}, "M0 supports one domain per workspace, found %d", len(domains))
 	}
 }
 
 // files rejects two IDs that generate one file, and so one function, in one package: generate would write only one.
 func (c *compiler) files(ws *spec.Workspace) {
-	owner := map[string]string{"operations/leaves_contract.go": "the leaf contract"}
+	owner := map[string]string{}
 	claim := func(pos spec.Pos, pkg, id string) {
 		file := pkg + "/" + ir.ID(id).FileName()
-		if prev, ok := owner[file]; ok {
+		key := ir.ID(id).Domain() + "/" + file
+		prev, ok := owner[key]
+		if file == "operations/leaves_contract.go" {
+			prev, ok = "the leaf contract", true
+		}
+		if ok {
 			c.errs.Add(pos, "%s generates %s, as %s does: the last segments of their ids must differ", id, file, prev)
 			return
 		}
-		owner[file] = id
+		owner[key] = id
 	}
 	for _, l := range ws.Leaves {
 		pkg := "commands"
@@ -213,8 +211,11 @@ func (c *compiler) leaves(ls []spec.Leaf) {
 func (c *compiler) features(ws *spec.Workspace) {
 	owner := map[string]string{}
 	for _, f := range ws.Features {
-		if !domainRe.MatchString(f.Domain) {
+		switch {
+		case !domainRe.MatchString(f.Domain):
 			c.errs.Add(f.Pos, "feature %s: domain %q must match %s", f.ID, f.Domain, domainRe)
+		case f.Domain == "server" || f.Domain == "external":
+			c.errs.Add(f.Pos, "feature %s: domain %q is the package internal/%s of the workspace", f.ID, f.Domain, f.Domain)
 		}
 		feat := ir.Feature{ID: ir.ID(f.ID), Owner: f.Owner, Domain: f.Domain}
 		for _, a := range f.Acceptance {
@@ -234,16 +235,55 @@ func (c *compiler) features(ws *spec.Workspace) {
 		slices.Sort(feat.Operations)
 		c.p.Features = append(c.p.Features, feat)
 	}
-	for _, f := range ws.Features {
-		for id := range c.ids {
-			if ir.ID(id).Domain() != f.Domain {
-				c.errs.Add(c.ids[id], "id %q is outside domain %q", id, f.Domain)
-			}
-		}
-	}
+	c.domains(ws)
 	for _, o := range ws.Operations {
 		if _, ok := owner[o.ID]; !ok {
 			c.errs.Add(o.Pos, "operation %s belongs to no feature", o.ID)
+		}
+	}
+}
+
+// domains checks that every id sits in the domain of a feature, and that no id refers to one of another domain: domains
+// share nothing, and shared code lives outside them.
+func (c *compiler) domains(ws *spec.Workspace) {
+	declared := map[string]bool{}
+	for _, f := range ws.Features {
+		declared[f.Domain] = true
+	}
+	for id, pos := range c.ids {
+		if !declared[ir.ID(id).Domain()] {
+			c.errs.Add(pos, "id %q is in no feature's domain", id)
+		}
+	}
+	ref := func(pos spec.Pos, from string, to ...string) {
+		for _, t := range to {
+			if d := ir.ID(t).Domain(); t != "" && !ir.IsScalar(t) && d != ir.ID(from).Domain() {
+				c.errs.Add(pos, "%s refers to %s of domain %s: a domain does not refer to another domain", from, t, d)
+			}
+		}
+	}
+	for _, r := range ws.Records {
+		for _, f := range r.Fields {
+			ref(r.Pos, r.ID, f.Type)
+		}
+	}
+	for _, f := range ws.Features {
+		if d := ir.ID(f.ID).Domain(); d != f.Domain {
+			c.errs.Add(f.Pos, "feature %s is in domain %s, not its domain %s", f.ID, d, f.Domain)
+		}
+		ids := slices.Clone(f.Operations)
+		for _, e := range f.Errors {
+			ids = append(ids, e.ID)
+		}
+		ref(f.Pos, f.ID, ids...)
+	}
+	for _, l := range ws.Leaves {
+		ref(l.Pos, l.ID, append([]string{l.Input, l.Output}, l.Errors...)...)
+	}
+	for _, o := range ws.Operations {
+		ref(o.Pos, o.ID, append([]string{o.Input, o.Output}, o.Errors...)...)
+		for _, s := range o.Steps {
+			ref(s.Pos, o.ID, s.Leaf)
 		}
 	}
 }
