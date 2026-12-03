@@ -10,7 +10,8 @@
 #   domains:
 #     hrm: []
 #
-# One edge goes beyond the diagram: adapters import their domain, because a transport carries its values.
+# Two edges go beyond the diagram: adapters import their domain, because a transport carries its values, and
+# external imports every domain, because infrastructure implements the ports a domain declares.
 #
 # Capabilities. A layer says what its own code may do, which go/types finds: a go statement, and a call or a
 # reference of a symbol that capability_bindings binds. A capability a layer does not list is denied, and the check
@@ -83,10 +84,10 @@ layers:
     delegate_to: [adapters, external]
   external:
     match: [internal/external/**]
-    allow_imports: [stdlib, thirdparty, any.external]
-    # Infrastructure: the database and the SDK adapters, where the effects of the program happen.
+    allow_imports: [stdlib, thirdparty, any.domain, any.external]
+    # Infrastructure: the database, the SDK adapters and the processes the program runs, where its effects happen.
     capabilities: {database.read: allow, database.write: allow, database.raw_sql: allow, transaction.manage: allow,
                    network.outbound: allow, event.publish: allow, event.consume: allow, cache.read: allow,
                    cache.write: allow, filesystem.read: allow, filesystem.write: allow, environment.read: allow,
-                   secret.read: allow, telemetry.emit: allow, concurrency.spawn: deny}
+                   process.execute: allow, secret.read: allow, telemetry.emit: allow, concurrency.spawn: deny}
     delegate_to: []

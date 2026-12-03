@@ -234,12 +234,15 @@ internal/server/        compiler writes wiring, maintainer owns lifecycle
 | Package | May import from the workspace | May import from outside |
 |---|---|---|
 | `domain` | nothing | `context`, `errors`, `time` |
-| `commands` | `domain`, and `queries` packages that the IR declares as reads | the leaf stdlib allowlist |
+| `commands` | `domain`, `queries` | the leaf stdlib allowlist |
 | `queries` | `domain` | the leaf stdlib allowlist |
-| `operations` | `domain`, `commands`, `queries`, `internal/external/db` | `context`, `errors`, `fmt` |
-| `workflows` | `domain`, `operations`, `commands` | `context`, `github.com/tung-dnt/leanflow/workflow`, `github.com/tung-dnt/leanflow/pgstore` |
-| `adapters` | `domain`, `operations`, `workflows`, `internal/ui`, `internal/server/paths` | `net/http` and the Lean Go presentation packages |
-| `internal/server` | everything | everything Lean Go allows |
+| `operations` | `domain`, `commands`, `queries` | `context`, `errors`, `fmt` |
+| `workflows` | `domain`, `operations` | the standard library and third-party modules |
+| `adapters` | `domain`, `operations`, `workflows` | the standard library and third-party modules |
+| `internal/server` | every `adapters`, `internal/server` and `internal/external` package | the standard library and third-party modules |
+| `internal/external` | every `domain` (to implement its ports), `internal/external` | the standard library and third-party modules |
+
+`internal/server` wires operations and workflows through adapters; operations reach the database through a port that `internal/external` implements. Packages that `goraph init` excludes for Lean Go's own test (`cmd`, `pkg`, `public`, `internal/ui`, template domains) are not judged, and neither are imports of them ([ADR 0013](../adr/0013-architecture-policy.md#decided-goraph-init-workspaces)).
 
 The leaf stdlib allowlist is `errors`, `fmt`, `math`, `slices`, `maps`, `sort`, `strconv`, `strings`, `time`, `unicode`, and `unicode/utf8`. A leaf that imports `net/http`, `database/sql`, `os`, `reflect`, `unsafe`, or any module outside the workspace fails. Leaves that need data receive it as input, or receive a narrow read interface that `domain` declares (M1).
 

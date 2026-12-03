@@ -215,9 +215,32 @@ func insertBefore(anchor, text string) func([]byte) ([]byte, error) {
 	}
 }
 
+// templateExclude lists the template's packages that the generated policy leaves to Lean Go's own architecture test
+// (ADR 0013): its commands, shared packages, assets and test harness, and every internal/<d> but server and external,
+// which goraph-native judges.
+func templateExclude(root *os.Root) ([]string, error) {
+	out := []string{"cmd/**", "pkg/**", "public/**", "internal/server/servertest"}
+	entries, err := fs.ReadDir(root.FS(), "internal")
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	for _, e := range entries {
+		if e.IsDir() && e.Name() != "server" && e.Name() != "external" {
+			out = append(out, "internal/"+e.Name()+"/**")
+		}
+	}
+	return out, nil
+}
+
 func addGoraph(root *os.Root, opts Options, commit string) error {
+	exclude, err := templateExclude(root)
+	if err != nil {
+		return err
+	}
 	files := map[string]string{
-		"goraph.yaml":             fmt.Sprintf("module: %s\ntemplate:\n  url: %q\n  commit: %s\n", opts.Module, opts.Template, commit),
+		"goraph.yaml": fmt.Sprintf("module: %s\ntemplate:\n  url: %q\n  commit: %s\n", opts.Module, opts.Template, commit) +
+			"# Lean Go's architecture test judges the template's packages; goraph judges the domains, server and external.\n" +
+			"architecture:\n  exclude: [\"" + strings.Join(exclude, `", "`) + "\"]\n",
 		"specs/records/.gitkeep":  "",
 		"specs/features/.gitkeep": "",
 	}

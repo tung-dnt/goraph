@@ -34,3 +34,5 @@ A `goraph init` workspace is the Lean Go template (server, ui, external, pkg) pl
 3. Goraph generates flat domains that follow Lean Go's file roles instead of sub-packages (a change to the compiler design).
 
 The owner chose option 2 on 2026-12-01: Lean Go's architecture test learns about goraph-native domains. Lean Go stays the single source of its own rules, and a `goraph init` workspace passes its own `go test` without Goraph installed. The change is made in Lean Go, coordinated with the session that owns its `feat/workflow-foundation` branch, and the `lean-go` profile here follows it.
+
+The other half is goraph's own check, which option 2 does not cover: goraph-native has no layer for the template's packages, so each is ARC-016 once a feature exists. The owner decided on 2026-12-03 that `goraph init` writes `architecture.exclude` into `goraph.yaml` for them: `cmd/**`, `pkg/**`, `public/**`, `internal/server/servertest`, and every `internal/<d>/**` of the template except `server` and `external`. Lean Go's test judges those packages; goraph judges the domains, `internal/server` and `internal/external`.

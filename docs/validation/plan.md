@@ -49,6 +49,5 @@ Done: V1 to V4. V4 (2026-12-02) also brought V5's tier selection forward: `guard
 
 | Decision | Owner | Record |
 |---|---|---|
-| How a `goraph init` workspace reconciles Lean Go's architecture test with goraph-native domains | Owner | [ADR 0013](../adr/0013-architecture-policy.md#open-goraph-init-workspaces) |
 | Migration linter: Atlas `migrate lint` moved to the paid tier in v0.38; squawk is Apache-2.0 but distributed through npm, pip, or a binary | Owner | [tool matrix](tool-matrix.md), V6 |
 | Organization policy distribution (path or pinned URL) and who approves it | Owner | V5 |

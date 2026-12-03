@@ -16,6 +16,8 @@ func fixtureTemplate(t *testing.T, justfile string) string {
 		"go.mod":                     "module github.com/tung-dnt/lean-go\n\ngo 1.27\n",
 		"main.go":                    "package main\n\nimport \"github.com/tung-dnt/lean-go/pkg/x\"\n\nfunc main() { x.Hi() }\n",
 		"pkg/x/x.go":                 "package x\n\n// Module is the module path.\nconst Module = \"github.com/tung-dnt/lean-go\"\n\n// Hi does nothing.\nfunc Hi() {}\n",
+		"internal/note/note.go":      "package note\n",
+		"internal/server/server.go":  "package server\n",
 		"README.md":                  "Built on the [lean-go](https://github.com/tung-dnt/lean-go) template.\n",
 		"config/config.yaml":         "app:\n  name: \"leango\"\n",
 		"docker-compose.yml":         "services:\n  db:\n    container_name: leango-postgres\n",
@@ -67,6 +69,7 @@ func TestInit(t *testing.T) {
 		{".github/workflows/test.yml", "POSTGRES_USER: hrmapp\n    steps:\n    - name: Goraph\n      if: ${{ !cancelled() }}\n      run: just graph\n\n    - name: Lint\n"},
 		{"justfile", "graph:\n    go tool goraph validate\n    go tool goraph report\n\n# Everything CI and a finished task must pass\ncheck: graph lint\n"},
 		{"goraph.yaml", "module: example.com/acme/hrm-app\ntemplate:\n  url: \"" + tmpl + "\"\n  commit: "},
+		{"goraph.yaml", "architecture:\n  exclude: [\"cmd/**\", \"pkg/**\", \"public/**\", \"internal/server/servertest\", \"internal/note/**\"]\n"},
 		{".goraph/ir.json", `"module": "example.com/acme/hrm-app"`},
 	}
 	for _, c := range checks {
