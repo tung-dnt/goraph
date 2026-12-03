@@ -14,6 +14,7 @@ import (
 	"go/token"
 	"go/types"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -200,9 +201,12 @@ func implementation(v *verdicts, root string, p *ir.Program, plan *gen.Plan, dom
 }
 
 func signature(module string, s source, leaf ir.Leaf) []evidence {
-	domainPath := module + "/" + dir(leaf.ID.Domain(), "domain")
+	names := map[string]string{"domain": module + "/" + dir(leaf.ID.Domain(), "domain")} // the names the signature uses
+	if leaf.Repository {
+		names["db"], names["context"] = module+"/"+gen.Repository, "context"
+	}
 	name := leaf.ID.FuncName()
-	want := "func(domain." + leaf.Input.TypeName() + ") (domain." + leaf.Output.TypeName() + ", error)"
+	want := gen.LeafType(leaf)
 	for _, d := range s.file.Decls {
 		fn, ok := d.(*ast.FuncDecl)
 		if !ok || fn.Name.Name != name || fn.Recv != nil {
@@ -212,8 +216,10 @@ func signature(module string, s source, leaf ir.Leaf) []evidence {
 		if got != want {
 			return []evidence{ev(s, fn.Pos(), "signature is "+got+", want "+want)}
 		}
-		if local := importName(s.file, domainPath); local != "domain" {
-			return []evidence{ev(s, fn.Pos(), `"domain" must name `+domainPath)}
+		for _, n := range slices.Sorted(maps.Keys(names)) {
+			if importName(s.file, names[n]) != n {
+				return []evidence{ev(s, fn.Pos(), `"`+n+`" must name `+names[n])}
+			}
 		}
 		return nil
 	}

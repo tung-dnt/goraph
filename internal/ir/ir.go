@@ -70,6 +70,8 @@ type Leaf struct {
 	Input  ID       `json:"input"`
 	Output ID       `json:"output"`
 	Errors []ID     `json:"errors"`
+	// Repository leaves take ctx and *db.Queries before their input.
+	Repository bool `json:"repository,omitempty"`
 }
 
 // Operation is a processing tree that the compiler writes in full.

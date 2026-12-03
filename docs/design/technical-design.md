@@ -236,13 +236,14 @@ internal/server/        compiler writes wiring, maintainer owns lifecycle
 | Package | May import from the workspace | May import from outside |
 |---|---|---|
 | `domain` | `internal/shared` | `context`, `errors`, `time` |
-| `commands` | `domain`, `queries`, `internal/shared` | the leaf stdlib allowlist |
-| `queries` | `domain`, `internal/shared` | the leaf stdlib allowlist |
-| `operations` | `domain`, `commands`, `queries`, `internal/shared` | `context`, `errors`, `fmt` |
-| `workflows` | `domain`, `operations`, `internal/shared` | the standard library and third-party modules |
-| `adapters` | `domain`, `operations`, `workflows`, `internal/shared` | the standard library and third-party modules |
-| `internal/server` | every `adapters`, `internal/server`, `internal/external` and `internal/shared` package | the standard library and third-party modules |
-| `internal/external` | every `domain` (to implement its ports), `internal/external`, `internal/shared` | the standard library and third-party modules |
+| `commands` | `domain`, `queries`, `internal/shared`, `internal/external/db` | `context` and the leaf stdlib allowlist |
+| `queries` | `domain`, `internal/shared`, `internal/external/db` | `context` and the leaf stdlib allowlist |
+| `operations` | `domain`, `commands`, `queries`, `internal/shared`, `internal/external/db` | `context`, `errors`, `fmt` |
+| `workflows` | `domain`, `operations`, `internal/shared`, `internal/external/db` | the standard library and third-party modules |
+| `adapters` | `domain`, `operations`, `workflows`, `internal/shared`, `internal/external/db` | the standard library and third-party modules |
+| `internal/server` | every `adapters`, `internal/server`, `internal/external`, `internal/external/db` and `internal/shared` package | the standard library and third-party modules |
+| `internal/external` (but `internal/external/db`) | every `domain` (to implement its ports), `internal/external`, `internal/external/db`, `internal/shared` | the standard library and third-party modules |
+| `internal/external/db` (repository) | nothing | the standard library and third-party modules; database, transaction and embedded-file effects only |
 | `internal/shared` | `internal/shared` | the standard library and third-party modules; it has no capability, so any effect in it fails ARC-014 |
 
 `internal/server` wires operations and workflows through adapters; operations reach the database through a port that `internal/external` implements. Packages that `goraph init` excludes for Lean Go's own test (`cmd`, `pkg`, `public`, `internal/ui`, template domains) are not judged, and neither are imports of them ([ADR 0013](../adr/0013-architecture-policy.md#decided-goraph-init-workspaces)).
@@ -286,6 +287,8 @@ var (
 - the package exports a name that no leaf in the IR declares.
 
 Removing the marker is not proof of an implementation. Acceptance tests prove behavior.
+
+A leaf that reads or writes the database says `repository: true` in `leaves.yaml`. It then receives the context and the workspace's sqlc queries, `func DeductBalance(ctx context.Context, q *db.Queries, in domain.DeductInput) (domain.LeaveBalance, error)`, from `internal/external/db` (the repository layer). An operation that calls a repository leaf takes `q *db.Queries` after `auth` and passes it on, and its caller chooses the transaction with `q.WithTx(tx)`. Write one query per use case, returning only the columns the leaf needs: that is also how a domain reads data that another domain owns, since domains never import each other. Leaves without the key stay pure.
 
 ## Operations
 

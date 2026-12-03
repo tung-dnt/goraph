@@ -128,6 +128,8 @@ type Leaf struct {
 	Input  string   `yaml:"input"`
 	Output string   `yaml:"output"`
 	Errors []string `yaml:"errors"`
+	// Repository gives the leaf the context and the sqlc queries of the workspace (gen.Repository).
+	Repository bool `yaml:"repository"`
 }
 
 // Operation is specs/features/<feature>/operations/<operation>.yaml.

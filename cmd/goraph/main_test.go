@@ -243,6 +243,48 @@ func TestTwoDomains(t *testing.T) {
 	}
 }
 
+// A repository leaf receives ctx and the sqlc queries; the operation that calls it takes the queries and passes them
+// on, and a leaf that drops them breaks its signature.
+func TestRepositoryLeaf(t *testing.T) {
+	dir := fullCopy(t)
+	if err := copyOver(dir, "../../testdata/repository-leaf"); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := goraph(t, "-C", dir, "generate"); code != 0 {
+		t.Fatalf("generate: exit %d\n%s", code, out)
+	}
+	op := read(t, filepath.Join(dir, "internal/hrm/operations/approve.go"))
+	for _, want := range []string{"auth domain.Authorizer, q *db.Queries, in domain.ApproveInput", "commands.DeductBalance(ctx, q, domain.DeductInput{"} {
+		if !strings.Contains(op, want) {
+			t.Errorf("operations/approve.go lacks %q:\n%s", want, op)
+		}
+	}
+	if code, rep := jsonReport(t, dir); code != 0 {
+		for _, d := range rep.Diagnostics {
+			if d.Status != diag.Pass {
+				t.Errorf("%s %s %s: %s", d.Status, d.RuleID, d.Location.File, d.Message)
+			}
+		}
+	}
+	if out, err := goCmd(dir, "build", "./..."); err != nil {
+		t.Errorf("go build: %v\n%s", err, out)
+	}
+
+	pure, err := os.ReadFile("../../examples/hrm/internal/hrm/commands/deduct_balance.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "internal/hrm/commands/deduct_balance.go"), pure, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, rep := jsonReport(t, dir)
+	if !slices.ContainsFunc(rep.Diagnostics, func(d diag.Diagnostic) bool {
+		return d.RuleID == "GRF-003" && d.Status == diag.Fail && strings.Contains(d.Message, "want func(context.Context, *db.Queries, domain.DeductInput)")
+	}) {
+		t.Error("a repository leaf without ctx and queries passes GRF-003")
+	}
+}
+
 // TestRejectionSuite applies each testdata/reject/<case> overlay to a copy of examples/hrm.
 // expect lines: "delete <path>", "fail <rule> <symbol-or-file>", "warn <rule> <symbol-or-file>", "pass", "build",
 // "test <TestName>", or "validate <message>". A diagnostic is named by its rule and its symbol, or its file when it

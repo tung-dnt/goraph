@@ -22,7 +22,7 @@ var (
 )
 
 // Names the generated operation body declares; a step variable may not shadow them.
-var reserved = map[string]bool{"ctx": true, "auth": true, "in": true, "err": true, "domain": true, "commands": true, "queries": true, "fmt": true, "context": true}
+var reserved = map[string]bool{"ctx": true, "auth": true, "in": true, "err": true, "q": true, "db": true, "domain": true, "commands": true, "queries": true, "fmt": true, "context": true}
 
 // Compile builds the IR from ws. It returns every spec error it finds, sorted by position.
 func Compile(ws *spec.Workspace) (*ir.Program, error) {
@@ -202,7 +202,7 @@ func (c *compiler) leaves(ls []spec.Leaf) {
 		c.recordRef(l.Pos, "leaf "+l.ID+" input", l.Input)
 		c.recordRef(l.Pos, "leaf "+l.ID+" output", l.Output)
 		c.p.Leaves = append(c.p.Leaves, ir.Leaf{
-			ID: ir.ID(l.ID), Kind: k, Input: ir.ID(l.Input), Output: ir.ID(l.Output),
+			ID: ir.ID(l.ID), Kind: k, Input: ir.ID(l.Input), Output: ir.ID(l.Output), Repository: l.Repository,
 			Errors: c.errorRefs(l.Pos, "leaf "+l.ID, l.Errors),
 		})
 	}
