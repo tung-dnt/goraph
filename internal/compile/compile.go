@@ -214,7 +214,7 @@ func (c *compiler) features(ws *spec.Workspace) {
 		switch {
 		case !domainRe.MatchString(f.Domain):
 			c.errs.Add(f.Pos, "feature %s: domain %q must match %s", f.ID, f.Domain, domainRe)
-		case f.Domain == "server" || f.Domain == "external":
+		case f.Domain == "server" || f.Domain == "external" || f.Domain == "shared":
 			c.errs.Add(f.Pos, "feature %s: domain %q is the package internal/%s of the workspace", f.ID, f.Domain, f.Domain)
 		}
 		feat := ir.Feature{ID: ir.ID(f.ID), Owner: f.Owner, Domain: f.Domain}

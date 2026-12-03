@@ -1,0 +1,2 @@
+fail ARC-002 internal/shared/env
+fail ARC-014 internal/shared/env.Get

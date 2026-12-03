@@ -211,7 +211,7 @@ Errors are declared in `feature.yaml` as `errors: [{id, message}]`, and each bec
 
 A `call` step binds every field of the leaf input exactly once. Each binding is an expression whose type must equal the field type. The compiler rejects a missing field, an extra field, and a type mismatch. In an expression, `input` is the operation input, and the ID of an earlier `call` step is that step's output.
 
-A workspace may hold several domains, one per feature's `domain` (not `server` or `external`, which are packages of the workspace). Every ID sits in the domain of a feature, and no ID refers to one of another domain: a record field, a leaf or operation input, output or error, and a called leaf stay in their own domain, and `.goraph/architecture.yaml` lists every domain with no edges, so ARC-003 rejects an import across domains in code too. Each domain gets its own six packages. Two IDs of one domain whose last segments generate the same file are rejected.
+A workspace may hold several domains, one per feature's `domain` (not `server`, `external` or `shared`, which are packages of the workspace). Every ID sits in the domain of a feature, and no ID refers to one of another domain: a record field, a leaf or operation input, output or error, and a called leaf stay in their own domain, and `.goraph/architecture.yaml` lists every domain with no edges, so ARC-003 rejects an import across domains in code too. Code that two domains need lives in `internal/shared`. Each domain gets its own six packages. Two IDs of one domain whose last segments generate the same file are rejected.
 
 ## Generated layout
 
@@ -235,14 +235,15 @@ internal/server/        compiler writes wiring, maintainer owns lifecycle
 
 | Package | May import from the workspace | May import from outside |
 |---|---|---|
-| `domain` | nothing | `context`, `errors`, `time` |
-| `commands` | `domain`, `queries` | the leaf stdlib allowlist |
-| `queries` | `domain` | the leaf stdlib allowlist |
-| `operations` | `domain`, `commands`, `queries` | `context`, `errors`, `fmt` |
-| `workflows` | `domain`, `operations` | the standard library and third-party modules |
-| `adapters` | `domain`, `operations`, `workflows` | the standard library and third-party modules |
-| `internal/server` | every `adapters`, `internal/server` and `internal/external` package | the standard library and third-party modules |
-| `internal/external` | every `domain` (to implement its ports), `internal/external` | the standard library and third-party modules |
+| `domain` | `internal/shared` | `context`, `errors`, `time` |
+| `commands` | `domain`, `queries`, `internal/shared` | the leaf stdlib allowlist |
+| `queries` | `domain`, `internal/shared` | the leaf stdlib allowlist |
+| `operations` | `domain`, `commands`, `queries`, `internal/shared` | `context`, `errors`, `fmt` |
+| `workflows` | `domain`, `operations`, `internal/shared` | the standard library and third-party modules |
+| `adapters` | `domain`, `operations`, `workflows`, `internal/shared` | the standard library and third-party modules |
+| `internal/server` | every `adapters`, `internal/server`, `internal/external` and `internal/shared` package | the standard library and third-party modules |
+| `internal/external` | every `domain` (to implement its ports), `internal/external`, `internal/shared` | the standard library and third-party modules |
+| `internal/shared` | `internal/shared` | the standard library and third-party modules; it has no capability, so any effect in it fails ARC-014 |
 
 `internal/server` wires operations and workflows through adapters; operations reach the database through a port that `internal/external` implements. Packages that `goraph init` excludes for Lean Go's own test (`cmd`, `pkg`, `public`, `internal/ui`, template domains) are not judged, and neither are imports of them ([ADR 0013](../adr/0013-architecture-policy.md#decided-goraph-init-workspaces)).
 

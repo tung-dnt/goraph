@@ -29,7 +29,7 @@ version: 1
 layers:
   domain:
     match: ["internal/{domain}/domain"]
-    allow_imports: [stdlib:context, stdlib:errors, stdlib:time]
+    allow_imports: [stdlib:context, stdlib:errors, stdlib:time, any.shared]
     # Records, errors and ports: nothing happens in the domain.
     capabilities: {}
     delegate_to: []
@@ -38,7 +38,8 @@ layers:
   commands:
     match: ["internal/{domain}/commands"]
     allow_imports: [stdlib:errors, stdlib:fmt, stdlib:maps, stdlib:math, stdlib:slices, stdlib:sort, stdlib:strconv,
-                    stdlib:strings, stdlib:time, stdlib:unicode, stdlib:unicode/utf8, self.domain, self.queries]
+                    stdlib:strings, stdlib:time, stdlib:unicode, stdlib:unicode/utf8, self.domain, self.queries,
+                    any.shared]
     # Commands mutate: they write, publish and cache, and read what they change. They never start a goroutine.
     capabilities: {database.read: allow, database.write: allow, cache.read: allow, cache.write: allow,
                    event.publish: allow, concurrency.spawn: deny}
@@ -47,14 +48,14 @@ layers:
   queries:
     match: ["internal/{domain}/queries"]
     allow_imports: [stdlib:errors, stdlib:fmt, stdlib:maps, stdlib:math, stdlib:slices, stdlib:sort, stdlib:strconv,
-                    stdlib:strings, stdlib:time, stdlib:unicode, stdlib:unicode/utf8, self.domain]
+                    stdlib:strings, stdlib:time, stdlib:unicode, stdlib:unicode/utf8, self.domain, any.shared]
     # Queries read, and cannot mutate or start a goroutine (ARC-005, CON-002).
     capabilities: {database.read: allow, cache.read: allow, database.write: deny, concurrency.spawn: deny}
     delegate_to: []
     owner: implementation
   operations:
     match: ["internal/{domain}/operations"]
-    allow_imports: [stdlib:context, stdlib:errors, stdlib:fmt, self.domain, self.commands, self.queries]
+    allow_imports: [stdlib:context, stdlib:errors, stdlib:fmt, self.domain, self.commands, self.queries, any.shared]
     # An operation runs commands and queries, and sets the transaction around them. A call through a port of the domain
     # reaches infrastructure, which is not its effect either.
     capabilities: {transaction.manage: allow, telemetry.emit: allow, concurrency.spawn: deny}
@@ -62,21 +63,21 @@ layers:
     owner: compiler
   workflows:
     match: ["internal/{domain}/workflows"]
-    allow_imports: [stdlib, thirdparty, self.domain, self.operations]
+    allow_imports: [stdlib, thirdparty, self.domain, self.operations, any.shared]
     # A workflow moves its own state, and runs operations.
     capabilities: {state.transition: allow, transaction.manage: allow, telemetry.emit: allow, concurrency.spawn: deny}
     delegate_to: [operations, external]
     owner: compiler
   adapters:
     match: ["internal/{domain}/adapters"]
-    allow_imports: [stdlib, thirdparty, self.domain, self.operations, self.workflows]
+    allow_imports: [stdlib, thirdparty, self.domain, self.operations, self.workflows, any.shared]
     # A transport takes requests and calls operations and workflows, which may write: the adapter does not.
     capabilities: {network.inbound: allow, telemetry.emit: allow, database.write: deny, concurrency.spawn: deny}
     delegate_to: [operations, workflows]
     owner: compiler
   server:
     match: [internal/server/**]
-    allow_imports: [stdlib, thirdparty, any.adapters, any.server, any.external]
+    allow_imports: [stdlib, thirdparty, any.adapters, any.server, any.external, any.shared]
     # The process owner: it starts goroutines and background work, reads the environment and listens. What it composes
     # is not charged to it.
     capabilities: {concurrency.spawn: allow, concurrency.background: allow, environment.read: allow,
@@ -84,10 +85,17 @@ layers:
     delegate_to: [adapters, external]
   external:
     match: [internal/external/**]
-    allow_imports: [stdlib, thirdparty, any.domain, any.external]
+    allow_imports: [stdlib, thirdparty, any.domain, any.external, any.shared]
     # Infrastructure: the database, the SDK adapters and the processes the program runs, where its effects happen.
     capabilities: {database.read: allow, database.write: allow, database.raw_sql: allow, transaction.manage: allow,
                    network.outbound: allow, event.publish: allow, event.consume: allow, cache.read: allow,
                    cache.write: allow, filesystem.read: allow, filesystem.write: allow, environment.read: allow,
                    process.execute: allow, secret.read: allow, telemetry.emit: allow, concurrency.spawn: deny}
+    delegate_to: []
+  # Helpers the domains share. Domains never import each other, so what two of them need lives here, as pure code: it
+  # imports no domain and has no effect, and every layer may import it.
+  shared:
+    match: [internal/shared/**]
+    allow_imports: [stdlib, thirdparty, any.shared]
+    capabilities: {}
     delegate_to: []
