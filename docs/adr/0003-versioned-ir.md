@@ -13,7 +13,7 @@ Proposal 02 requires a typed, versioned IR that is independent of any target, wi
 - Every collection is a slice sorted by ID. No map is ranged over during emission.
 - Step kinds are a sealed interface in memory and a tagged object in JSON.
 - `generate` writes the canonical JSON to `.goraph/ir.json`. The file is protected, so a pull request shows IR changes as a diff.
-- A schema change bumps the version. The compiler ships a migration from the previous version, tested with golden files.
+- A schema change bumps the version. The compiler ships a migration from the previous version, tested with golden files. An additive field that is omitted when empty (`Leaf.repository`, `Program.workflows`) is not a schema change: the canonical bytes of every existing program stay the same.
 - Version 1 processing graphs are trees. Merges and cycles fail validation.
 
 ## Consequences

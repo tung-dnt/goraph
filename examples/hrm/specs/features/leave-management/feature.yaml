@@ -4,4 +4,4 @@ domain: hrm
 operations: [hrm.leave.approve]
 errors:
   - {id: hrm.insufficient-balance, message: insufficient leave balance}
-acceptance: [acceptance/approve_test.go]
+acceptance: [acceptance/approve_test.go, acceptance/lifecycle_test.go]

@@ -319,19 +319,36 @@ The balance check, the authorization, and the error mapping are compiler-owned. 
 
 ## Workflows
 
-A workflow spec compiles to a leanflow `workflow.Definition`, plus one typed method per event:
+A workflow is `specs/features/<feature>/workflows/<workflow>.yaml`. Its entities carry one record, the `entity`. A state is idle (it waits for an event), final, or transient (any other state, which moves on by itself):
+
+```yaml
+id: hrm.leave.lifecycle
+entity: hrm.leave-request
+initial: draft
+idle: [draft, pending]
+final: [approved, rejected]
+transitions:
+  - {from: draft, to: checking, event: submit}
+  - {from: checking, to: pending, when: entity.requested_days > 0}
+  - {from: checking, to: rejected, when: entity.requested_days <= 0}
+  - {from: pending, to: approved, event: approve}
+  - {from: pending, to: rejected, event: reject}
+```
+
+It compiles to `internal/<domain>/workflows/<workflow>.go`, a leanflow `workflow.Definition` that is generic over the entity `E` and the store's transaction `Tx`, so pgstore and any other store fit ([ADR 0009](../adr/0009-leanflow-runtime.md)):
 
 | Spec | Generated |
 |---|---|
-| `[*] --> draft` | the initial transition, `From: ""`, `To: "draft"` |
-| idle state `pending` | listed in `Idles` |
-| `pending --> approved: approve` | a transition, and `func (l *Lifecycle) Approve(ctx, id, payload)` that calls `Advance(ctx, id, "approved", payload)` |
-| final state | listed in `Finals` |
-| (implicit) | a `failed` state and one `Never`-guarded edge to it from every non-final state |
+| `initial: draft` | the initial transition, `{To: LifecycleDraft}` |
+| a state | a constant, `LifecycleDraft workflow.State = "draft"` |
+| `idle`, `final` | `Idles`, `Finals` |
+| `when: <expr>` on an edge out of a transient state | `When: func(e E) bool { p := payload(e); return <expr in Go> }`; `entity` names the record, read through the `payload func(E) <record>` that `Lifecycle[E, Tx]` takes |
+| `event: approve` on an edge out of an idle state | `func LifecycleApprove(ctx, advance, id, payload)`, which calls `advance(ctx, id, LifecycleApproved, payload)`; `advance` is `Orchestrator.Advance` or `pgstore.Driver.Advance` |
+| (implicit) | a `failed` state and one `workflow.Never` edge to it from every non-final state |
 
-The compiler checks, before generation, what `workflow.New` checks at startup. It adds four checks that `workflow.New` does not do. Every state is reachable from the initial state. Every transient state has an outgoing edge. No two edges from one state share an event. No two unguarded edges leave one transient state.
+The caller sets `Do` and `Commit` on the transitions before `workflow.New`; goraph generates none in M0. The compiler checks what `workflow.New` checks at startup, and what it does not: every state is reachable from the initial state; a transient state has an edge out, at most one unguarded, and no event; every edge out of an idle state has an event and no guard, with distinct events and distinct targets per state; and one event goes to one state throughout the workflow, since it compiles to one function. `generation.lock` records the leanflow version the code targets (`gen.Leanflow`), and the workspace's `go.mod` requires it.
 
-M2 generates the persistence that implements `workflow.Entity`: an idempotent insert, a claim that counts attempts, a compare-and-set transition, and a commit in the same transaction. Nestflow's claim, receipt, and crash test design is the reference for that work.
+M2 generates the persistence that implements `workflow.Entity` for pgstore: an idempotent insert, a claim that counts attempts, a compare-and-set transition, and a commit in the same transaction. Nestflow's claim, receipt, and crash test design is the reference for that work.
 
 ## Commands
 

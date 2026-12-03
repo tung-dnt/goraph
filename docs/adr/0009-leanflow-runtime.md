@@ -10,7 +10,7 @@ ADR 0006 imported `pkg/workflow` and `pkg/worker` from Lean Go, a template repos
 
 ## Decision
 
-Generated workspaces import leanflow at a tagged version that `.goraph/generation.lock` records:
+Generated workspaces import leanflow at a tagged version that `.goraph/generation.lock` records (its `leanflow` field, written when the workspace has a workflow):
 
 - `github.com/tung-dnt/leanflow/workflow` for the definition and the orchestrator,
 - `github.com/tung-dnt/leanflow/worker` for process-owned scheduling,

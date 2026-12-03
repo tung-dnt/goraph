@@ -12,14 +12,19 @@
 			"sha256": "081d2b091917072023918f9fec3219cc286d5e1e53231c0fc6ee8ab6c2802747"
 		},
 		{
+			"path": ".goraph/diagrams/hrm.leave.lifecycle.mmd",
+			"owner": "compiler",
+			"sha256": "b30e41054ebf804c7ff1786390a28c32d4bdb99bb77621985efe51d35b13065a"
+		},
+		{
 			"path": ".goraph/generation.lock",
 			"owner": "compiler",
-			"sha256": "7eb3e2b7d937a1ef282c5d34f28d44efcf7020fb05a93f1410d0bda8208b5f82"
+			"sha256": "6541320eaf0796cb691782df234d78fc7201f3e84522783212f34889284accfc"
 		},
 		{
 			"path": ".goraph/ir.json",
 			"owner": "compiler",
-			"sha256": "1519b1f146abfe9df53a8aa6092d54f9ce51451f9a41912752588dd23b814240"
+			"sha256": "ea19deec3e599628a33a73dc8884cf674d3be2e3a0b3cc4b25f601294d54e5cd"
 		},
 		{
 			"path": "internal/hrm/commands/deduct_balance.go",
@@ -42,7 +47,16 @@
 			"sha256": "42b98235642b55886daa9c90ed12c4c4c058c8d872bc13f6a7d0daf029c47e0d"
 		},
 		{
+			"path": "internal/hrm/workflows/lifecycle.go",
+			"owner": "compiler",
+			"sha256": "bb5742b379309573ca89c6c4d22c5e7e564862326c181d3ec1ea3063eeeef813"
+		},
+		{
 			"path": "specs/features/leave-management/acceptance/approve_test.go",
+			"owner": "acceptance"
+		},
+		{
+			"path": "specs/features/leave-management/acceptance/lifecycle_test.go",
 			"owner": "acceptance"
 		}
 	]

@@ -1,0 +1,11 @@
+id: hrm.leave.lifecycle
+entity: hrm.leave-request
+initial: draft
+idle: [draft, pending]
+final: [approved, rejected]
+transitions:
+  - {from: draft, to: checking, event: submit}
+  - {from: checking, to: pending, when: entity.requested_days > 0}
+  - {from: checking, to: rejected, when: entity.requested_days <= 0}
+  - {from: pending, to: approved, event: approve}
+  - {from: pending, to: rejected, event: reject}

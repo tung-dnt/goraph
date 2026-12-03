@@ -435,31 +435,60 @@ func TestValidateReportsSpecErrors(t *testing.T) {
 		{"permission-not-enforced", "entry: authorize\nsteps:\n  - {id: authorize, kind: authorize, next: check-balance}\n", "entry: check-balance\nsteps:\n",
 			`operation hrm.leave.approve declares permission "hrm.leave.approve", but no authorize step enforces it`},
 	}
+	const wf = "specs/features/leave-management/workflows/lifecycle.yaml"
+	workflowCases := []struct {
+		name, old, new, want string
+	}{
+		{"workflow-unreachable", "idle: [draft, pending]", "idle: [draft, pending, limbo]",
+			"workflow hrm.leave.lifecycle: state limbo is unreachable from draft"},
+		{"workflow-dead-end", "{from: pending, to: approved, event: approve}", "{from: pending, to: archived, event: approve}",
+			"transient state archived has no edge out"},
+		{"workflow-two-unguarded", "to: pending, when: entity.requested_days > 0}\n  - {from: checking, to: rejected, when: entity.requested_days <= 0}",
+			"to: pending}\n  - {from: checking, to: rejected}", "transient state checking has 2 unguarded edges out"},
+		{"workflow-no-event", "{from: pending, to: approved, event: approve}", "{from: pending, to: approved}",
+			"leaves idle state pending, so it needs an event"},
+		{"workflow-duplicate-event", "{from: pending, to: rejected, event: reject}", "{from: pending, to: rejected, event: approve}",
+			"idle state pending has two edges for event approve"},
+		{"workflow-final-left", "{from: pending, to: approved, event: approve}", "{from: pending, to: approved, event: approve}\n  - {from: approved, to: pending}",
+			"final state approved cannot be left"},
+		{"workflow-guard-type", "when: entity.requested_days > 0", "when: entity.requested_days",
+			"when entity.requested_days has type int, want bool"},
+		{"workflow-failed-reserved", "final: [approved, rejected]", "final: [approved, failed]",
+			`state "failed" is the implicit failed state`},
+	}
 	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			dir := specsOnly(t)
-			p := filepath.Join(dir, op)
-			src, err := os.ReadFile(p)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !bytes.Contains(src, []byte(tc.old)) {
-				t.Fatalf("fixture lacks %q", tc.old)
-			}
-			if err := os.WriteFile(p, bytes.Replace(src, []byte(tc.old), []byte(tc.new), 1), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			code, out := goraph(t, "-C", dir, "validate")
-			if code != 1 || !strings.Contains(out, tc.want) {
-				t.Fatalf("exit %d, want 1 and %q in\n%s", code, tc.want, out)
-			}
-			if code, _ := goraph(t, "-C", dir, "generate"); code != 1 {
-				t.Fatal("generate succeeded on an invalid spec")
-			}
-			if _, err := os.Stat(filepath.Join(dir, ".goraph")); err == nil {
-				t.Fatal("generate wrote files for an invalid spec")
-			}
-		})
+		t.Run(tc.name, func(t *testing.T) { validateFails(t, op, tc.old, tc.new, tc.want) })
+	}
+	for _, tc := range workflowCases {
+		t.Run(tc.name, func(t *testing.T) { validateFails(t, wf, tc.old, tc.new, tc.want) })
+	}
+}
+
+// validateFails replaces before with after in file of a copy of the example's specs, and wants validate and generate
+// to fail with want, writing nothing.
+func validateFails(t *testing.T, file, before, after, want string) {
+	t.Helper()
+	dir := specsOnly(t)
+	p := filepath.Join(dir, file)
+	src, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(src, []byte(before)) {
+		t.Fatalf("fixture lacks %q", before)
+	}
+	if err := os.WriteFile(p, bytes.Replace(src, []byte(before), []byte(after), 1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out := goraph(t, "-C", dir, "validate")
+	if code != 1 || !strings.Contains(out, want) {
+		t.Fatalf("exit %d, want 1 and %q in\n%s", code, want, out)
+	}
+	if code, _ := goraph(t, "-C", dir, "generate"); code != 1 {
+		t.Fatal("generate succeeded on an invalid spec")
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".goraph")); err == nil {
+		t.Fatal("generate wrote files for an invalid spec")
 	}
 }
 

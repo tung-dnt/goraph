@@ -10,7 +10,8 @@
 				"hrm.leave.approve"
 			],
 			"acceptance": [
-				"specs/features/leave-management/acceptance/approve_test.go"
+				"specs/features/leave-management/acceptance/approve_test.go",
+				"specs/features/leave-management/acceptance/lifecycle_test.go"
 			]
 		}
 	],
@@ -141,6 +142,48 @@
 					"kind": "fail",
 					"id": "insufficient",
 					"error": "hrm.insufficient-balance"
+				}
+			]
+		}
+	],
+	"workflows": [
+		{
+			"id": "hrm.leave.lifecycle",
+			"entity": "hrm.leave-request",
+			"initial": "draft",
+			"idle": [
+				"draft",
+				"pending"
+			],
+			"final": [
+				"approved",
+				"rejected"
+			],
+			"transitions": [
+				{
+					"from": "checking",
+					"to": "pending",
+					"when": "entity.requested_days > 0"
+				},
+				{
+					"from": "checking",
+					"to": "rejected",
+					"when": "entity.requested_days <= 0"
+				},
+				{
+					"from": "draft",
+					"to": "checking",
+					"event": "submit"
+				},
+				{
+					"from": "pending",
+					"to": "approved",
+					"event": "approve"
+				},
+				{
+					"from": "pending",
+					"to": "rejected",
+					"event": "reject"
 				}
 			]
 		}

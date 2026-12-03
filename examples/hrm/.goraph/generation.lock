@@ -3,5 +3,6 @@
 	"goraph": "0.1.0-dev",
 	"ir_schema": "goraph.ir/v1",
 	"go": "go1.27.4",
-	"ir_sha256": "1519b1f146abfe9df53a8aa6092d54f9ce51451f9a41912752588dd23b814240"
+	"ir_sha256": "ea19deec3e599628a33a73dc8884cf674d3be2e3a0b3cc4b25f601294d54e5cd",
+	"leanflow": "v0.1.0"
 }

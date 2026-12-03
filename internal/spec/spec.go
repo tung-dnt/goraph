@@ -71,6 +71,7 @@ type Workspace struct {
 	Features   []Feature
 	Leaves     []Leaf
 	Operations []Operation
+	Workflows  []Workflow
 
 	// Architecture is the architecture: section of goraph.yaml, checked; nil when it has none.
 	Architecture *arch.Section
@@ -171,6 +172,30 @@ func (s Step) At(key string) Pos {
 	return s.Pos
 }
 
+// Workflow is specs/features/<feature>/workflows/<workflow>.yaml: a leanflow state machine whose entities carry one
+// record. A state is idle (it waits for an event), final, or transient (it moves on by itself); the failed state is
+// implicit.
+type Workflow struct {
+	Pos            Pos          `yaml:"-"`
+	ID             string       `yaml:"id"`
+	Entity         string       `yaml:"entity"`
+	Initial        string       `yaml:"initial"`
+	Idle           []string     `yaml:"idle"`
+	Final          []string     `yaml:"final"`
+	Transitions    []Transition `yaml:"-"`
+	RawTransitions []yaml.Node  `yaml:"transitions"`
+}
+
+// Transition is one edge of a workflow: an event names an edge out of an idle state, and when guards one out of a
+// transient state.
+type Transition struct {
+	Pos   Pos    `yaml:"-"`
+	From  string `yaml:"from"`
+	To    string `yaml:"to"`
+	Event string `yaml:"event"`
+	When  string `yaml:"when"`
+}
+
 // Load reads goraph.yaml and every spec under root/specs.
 func Load(root string) (*Workspace, error) {
 	var errs List
@@ -221,6 +246,16 @@ func Load(root string) (*Workspace, error) {
 			}
 			o.RawSteps = nil
 			ws.Operations = append(ws.Operations, o)
+		case len(parts) == 5 && parts[1] == "features" && parts[3] == "workflows":
+			var w Workflow
+			w.Pos = decodeFile(root, rel, &w, &errs)
+			for i := range w.RawTransitions {
+				var t Transition
+				t.Pos = decodeNode(rel, &w.RawTransitions[i], &t, &errs)
+				w.Transitions = append(w.Transitions, t)
+			}
+			w.RawTransitions = nil
+			ws.Workflows = append(ws.Workflows, w)
 		default:
 			errs.Add(Pos{File: rel, Line: 1, Col: 1}, "spec file is not in a known location")
 		}

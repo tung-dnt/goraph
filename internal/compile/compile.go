@@ -2,8 +2,11 @@
 package compile
 
 import (
+	"cmp"
 	"errors"
+	"fmt"
 	"go/token"
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -37,6 +40,7 @@ func Compile(ws *spec.Workspace) (*ir.Program, error) {
 	for _, o := range ws.Operations {
 		c.operation(o)
 	}
+	c.workflows(ws.Workflows)
 	c.files(ws)
 	if err := c.errs.Err(); err != nil {
 		return nil, err
@@ -46,6 +50,7 @@ func Compile(ws *spec.Workspace) (*ir.Program, error) {
 	sortByID(c.p.Errors, func(x ir.Error) ir.ID { return x.ID })
 	sortByID(c.p.Leaves, func(x ir.Leaf) ir.ID { return x.ID })
 	sortByID(c.p.Operations, func(x ir.Operation) ir.ID { return x.ID })
+	sortByID(c.p.Workflows, func(x ir.Workflow) ir.ID { return x.ID })
 	return c.p, nil
 }
 
@@ -89,8 +94,11 @@ func (c *compiler) declare(ws *spec.Workspace) {
 	for _, o := range ws.Operations {
 		c.id(o.Pos, "operation", o.ID)
 	}
-	if len(ws.Features) == 0 && len(ws.Records)+len(ws.Leaves)+len(ws.Operations) > 0 {
-		c.errs.Add(spec.Pos{File: "specs", Line: 1, Col: 1}, "records, leaves and operations need a feature that names their domain")
+	for _, w := range ws.Workflows {
+		c.id(w.Pos, "workflow", w.ID)
+	}
+	if len(ws.Features) == 0 && len(ws.Records)+len(ws.Leaves)+len(ws.Operations)+len(ws.Workflows) > 0 {
+		c.errs.Add(spec.Pos{File: "specs", Line: 1, Col: 1}, "records, leaves, operations and workflows need a feature that names their domain")
 	}
 }
 
@@ -119,6 +127,9 @@ func (c *compiler) files(ws *spec.Workspace) {
 	}
 	for _, o := range ws.Operations {
 		claim(o.Pos, "operations", o.ID)
+	}
+	for _, w := range ws.Workflows {
+		claim(w.Pos, "workflows", w.ID)
 	}
 }
 
@@ -285,6 +296,9 @@ func (c *compiler) domains(ws *spec.Workspace) {
 		for _, s := range o.Steps {
 			ref(s.Pos, o.ID, s.Leaf)
 		}
+	}
+	for _, w := range ws.Workflows {
+		ref(w.Pos, w.ID, w.Entity)
 	}
 }
 
@@ -465,5 +479,136 @@ func (w *walker) expr(s spec.Step, key, src string, scope expr.Scope, want strin
 	}
 	if got != want {
 		w.c.errs.Add(pos, "step %s: %s has type %s, want %s", s.ID, src, got, want)
+	}
+}
+
+// workflows checks each workflow as leanflow's workflow.New does at startup, and what New does not: every state is
+// reachable from the initial one; a transient state has an edge out, at most one of them unguarded, and no event; an
+// idle state's edges have an event each, distinct events and distinct targets; and an event names one target, since
+// it compiles to one function that advances there.
+func (c *compiler) workflows(ws []spec.Workflow) {
+	for _, w := range ws {
+		bad := func(pos spec.Pos, format string, args ...any) {
+			c.errs.Add(pos, "workflow %s: %s", w.ID, fmt.Sprintf(format, args...))
+		}
+		c.recordRef(w.Pos, "workflow "+w.ID+" entity", w.Entity)
+		state := func(pos spec.Pos, s string) {
+			switch {
+			case !stepRe.MatchString(s):
+				bad(pos, "state %q must match %s", s, stepRe)
+			case s == ir.Failed:
+				bad(pos, "state %q is the implicit failed state", s)
+			}
+		}
+		kind := map[string]string{} // idle or final; transient otherwise
+		for _, set := range []struct {
+			name   string
+			states []string
+		}{{"idle", w.Idle}, {"final", w.Final}} {
+			for _, s := range set.states {
+				state(w.Pos, s)
+				if kind[s] != "" {
+					bad(w.Pos, "state %s is listed as %s and %s", s, kind[s], set.name)
+				}
+				kind[s] = set.name
+			}
+		}
+		state(w.Pos, w.Initial)
+		if kind[w.Initial] == "final" {
+			bad(w.Pos, "the initial state %s is final", w.Initial)
+		}
+
+		out := map[string][]spec.Transition{}
+		states := map[string]bool{w.Initial: true}
+		for _, s := range slices.Concat(w.Idle, w.Final) {
+			states[s] = true
+		}
+		for _, t := range w.Transitions {
+			state(t.Pos, t.From)
+			state(t.Pos, t.To)
+			out[t.From] = append(out[t.From], t)
+			states[t.From], states[t.To] = true, true
+		}
+
+		scope := expr.Scope{Program: c.p, Vars: map[string]expr.Var{"entity": {Go: "p", Type: w.Entity}}}
+		target := map[string]string{} // event -> the state it advances to
+		for _, s := range slices.Sorted(maps.Keys(states)) {
+			edges := out[s]
+			switch kind[s] {
+			case "final":
+				if len(edges) > 0 {
+					bad(edges[0].Pos, "final state %s cannot be left", s)
+				}
+			case "idle":
+				events, targets := map[string]bool{}, map[string]bool{}
+				for _, t := range edges {
+					switch {
+					case !stepRe.MatchString(t.Event):
+						bad(t.Pos, "the edge %s -> %s leaves idle state %s, so it needs an event matching %s", t.From, t.To, s, stepRe)
+					case events[t.Event]:
+						bad(t.Pos, "idle state %s has two edges for event %s", s, t.Event)
+					case targets[t.To]:
+						bad(t.Pos, "idle state %s has two edges to %s", s, t.To)
+					case target[t.Event] != "" && target[t.Event] != t.To:
+						bad(t.Pos, "event %s goes to %s here and to %s elsewhere", t.Event, t.To, target[t.Event])
+					}
+					if t.When != "" {
+						bad(t.Pos, "the edge %s -> %s leaves idle state %s, which its event decides: it takes no when", t.From, t.To, s)
+					}
+					events[t.Event], targets[t.To], target[t.Event] = true, true, t.To
+				}
+			default:
+				if len(edges) == 0 {
+					bad(w.Pos, "transient state %s has no edge out", s)
+				}
+				unguarded := 0
+				for _, t := range edges {
+					if t.Event != "" {
+						bad(t.Pos, "the edge %s -> %s leaves transient state %s, which moves by itself: it takes no event", t.From, t.To, s)
+					}
+					if t.When == "" {
+						unguarded++
+						continue
+					}
+					_, got, err := expr.Compile(t.When, scope)
+					var ee *expr.Error
+					switch {
+					case errors.As(err, &ee):
+						bad(t.Pos, "when %s: %s", t.When, ee.Msg)
+					case err == nil && got != "bool":
+						bad(t.Pos, "when %s has type %s, want bool", t.When, got)
+					}
+				}
+				if unguarded > 1 {
+					bad(edges[1].Pos, "transient state %s has %d unguarded edges out", s, unguarded)
+				}
+			}
+		}
+
+		reached, todo := map[string]bool{w.Initial: true}, []string{w.Initial}
+		for len(todo) > 0 {
+			s := todo[0]
+			todo = todo[1:]
+			for _, t := range out[s] {
+				if !reached[t.To] {
+					reached[t.To] = true
+					todo = append(todo, t.To)
+				}
+			}
+		}
+		for _, s := range slices.Sorted(maps.Keys(states)) {
+			if !reached[s] {
+				bad(w.Pos, "state %s is unreachable from %s", s, w.Initial)
+			}
+		}
+
+		wf := ir.Workflow{ID: ir.ID(w.ID), Entity: ir.ID(w.Entity), Initial: w.Initial,
+			Idle: append([]string{}, slices.Sorted(slices.Values(w.Idle))...), Final: append([]string{}, slices.Sorted(slices.Values(w.Final))...),
+			Transitions: []ir.Transition{}}
+		for _, t := range w.Transitions {
+			wf.Transitions = append(wf.Transitions, ir.Transition{From: t.From, To: t.To, Event: t.Event, When: t.When})
+		}
+		slices.SortFunc(wf.Transitions, func(a, b ir.Transition) int { return cmp.Or(cmp.Compare(a.From, b.From), cmp.Compare(a.To, b.To)) })
+		c.p.Workflows = append(c.p.Workflows, wf)
 	}
 }

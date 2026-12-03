@@ -10,6 +10,9 @@ import (
 // Schema is the IR version written to .goraph/ir.json.
 const Schema = "goraph.ir/v1"
 
+// Failed is the state a workflow fails to; it is implicit in every workflow.
+const Failed = "failed"
+
 // ID is a stable dotted identifier such as "hrm.leave.approve".
 type ID string
 
@@ -25,6 +28,8 @@ type Program struct {
 	Errors     []Error     `json:"errors"`
 	Leaves     []Leaf      `json:"leaves"`
 	Operations []Operation `json:"operations"`
+	// Workflows is omitted when empty, so a program without one keeps its canonical bytes.
+	Workflows []Workflow `json:"workflows,omitempty"`
 }
 
 // Feature groups operations under one owner and domain.
@@ -72,6 +77,25 @@ type Leaf struct {
 	Errors []ID     `json:"errors"`
 	// Repository leaves take ctx and *db.Queries before their input.
 	Repository bool `json:"repository,omitempty"`
+}
+
+// Workflow is a leanflow state machine whose entities carry the record Entity. Idle states wait for an event, final
+// states end it, and every other state is transient; the failed state is implicit.
+type Workflow struct {
+	ID          ID           `json:"id"`
+	Entity      ID           `json:"entity"`
+	Initial     string       `json:"initial"`
+	Idle        []string     `json:"idle"`
+	Final       []string     `json:"final"`
+	Transitions []Transition `json:"transitions"`
+}
+
+// Transition is one edge: Event names an edge out of an idle state, When guards one out of a transient state.
+type Transition struct {
+	From  string `json:"from"`
+	To    string `json:"to"`
+	Event string `json:"event,omitempty"`
+	When  string `json:"when,omitempty"`
 }
 
 // Operation is a processing tree that the compiler writes in full.
