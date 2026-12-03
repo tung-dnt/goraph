@@ -360,6 +360,8 @@ func TestValidateReportsSpecErrors(t *testing.T) {
 			`a condition step has no "leaf"`},
 		{"duplicate-key", "on_true: deduct", "on_true: deduct\n    on_true: done",
 			"already defined"},
+		{"permission-not-enforced", "entry: authorize\nsteps:\n  - {id: authorize, kind: authorize, next: check-balance}\n", "entry: check-balance\nsteps:\n",
+			`operation hrm.leave.approve declares permission "hrm.leave.approve", but no authorize step enforces it`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

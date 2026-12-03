@@ -37,6 +37,7 @@ func Compile(ws *spec.Workspace) (*ir.Program, error) {
 	for _, o := range ws.Operations {
 		c.operation(o)
 	}
+	c.files(ws)
 	if err := c.errs.Err(); err != nil {
 		return nil, err
 	}
@@ -97,6 +98,29 @@ func (c *compiler) declare(ws *spec.Workspace) {
 	}
 	if len(domains) > 1 {
 		c.errs.Add(spec.Pos{File: "goraph.yaml", Line: 1, Col: 1}, "M0 supports one domain per workspace, found %d", len(domains))
+	}
+}
+
+// files rejects two IDs that generate one file, and so one function, in one package: generate would write only one.
+func (c *compiler) files(ws *spec.Workspace) {
+	owner := map[string]string{"operations/leaves_contract.go": "the leaf contract"}
+	claim := func(pos spec.Pos, pkg, id string) {
+		file := pkg + "/" + ir.ID(id).FileName()
+		if prev, ok := owner[file]; ok {
+			c.errs.Add(pos, "%s generates %s, as %s does: the last segments of their ids must differ", id, file, prev)
+			return
+		}
+		owner[file] = id
+	}
+	for _, l := range ws.Leaves {
+		pkg := "commands"
+		if l.Kind == string(ir.LeafQuery) {
+			pkg = "queries"
+		}
+		claim(l.Pos, pkg, l.ID)
+	}
+	for _, o := range ws.Operations {
+		claim(o.Pos, "operations", o.ID)
 	}
 }
 
@@ -276,6 +300,9 @@ func (c *compiler) operation(o spec.Operation) {
 		if _, ok := w.preds[s.ID]; !ok {
 			c.errs.Add(s.Pos, "step %s is unreachable from entry %s", s.ID, o.Entry)
 		}
+	}
+	if o.Permission != "" && !slices.ContainsFunc(op.Steps, func(s ir.Step) bool { _, ok := s.(ir.Authorize); return ok }) {
+		c.errs.Add(o.Pos, "operation %s declares permission %q, but no authorize step enforces it", o.ID, o.Permission)
 	}
 	sort.Slice(op.Steps, func(i, j int) bool { return op.Steps[i].StepID() < op.Steps[j].StepID() })
 	c.p.Operations = append(c.p.Operations, op)
