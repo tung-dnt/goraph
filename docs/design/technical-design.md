@@ -153,7 +153,7 @@ Version 1 processing graphs must be trees. Every step except the entry has one p
 
 ### Lock file
 
-`.goraph/generation.lock` pins what generation depends on: the Goraph version, the IR schema, the Go toolchain version, and a SHA-256 of the canonical IR. `generate --check` fails when the running Go version differs from the lock, because `go/format` output may change between Go releases ([risk R6](risks.md)). The compiler writes every import from the IR and never calls `golang.org/x/tools/imports`, whose output depends on the machine ([prior art](prior-art.md#reproducible-go-output)).
+`.goraph/generation.lock` pins what generation depends on: the Goraph version, the IR schema, the Go toolchain version, and a SHA-256 of the canonical IR. `generate --check` fails GRF-009 on the lock when the running Go version differs from it, naming both versions, because `go/format` output may change between Go releases ([risk R6](risks.md)). The compiler writes every import from the IR and never calls `golang.org/x/tools/imports`, whose output depends on the machine ([prior art](prior-art.md#reproducible-go-output)).
 
 ### Diagnostics
 

@@ -13,7 +13,7 @@ Proposal v3 §12 and §15 fix exit codes and require that missing tools never pa
 |---|---|
 | 0 | Every required rule passed, or is `EXEMPT` or `BASELINED` |
 | 1 | At least one required rule is `FAIL` or `UNKNOWN` |
-| 2 | Configuration error: invalid or unknown keys, conflicting profiles, ambiguous classification, bad flags |
+| 2 | Configuration error: invalid or unknown keys in configuration (`.goraph/guard.yaml`, `.goraph/architecture.yaml`, the `architecture:` section of `goraph.yaml`), conflicting profiles, ambiguous classification, bad flags. An error in a spec file under `specs/` is input, not configuration: `validate` exits 1 |
 | 3 | A required validator failed to run: missing tool, wrong tool version, crash, timeout, unparseable output (`ERROR`) |
 
 When several apply, the highest code wins.

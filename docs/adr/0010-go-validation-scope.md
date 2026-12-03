@@ -17,5 +17,5 @@ Proposal v2.1 made Goraph a compiler with conformance checks. Proposal v3 adds t
 
 ## Consequences
 
-- The existing `verify-implementation`, `verify-conformance`, and `report` commands move under `goraph conformance` once the diagnostic model lands ([ADR 0011](0011-diagnostic-model.md)). Until then they keep working.
+- `verify-implementation`, `verify-conformance`, and `report` stay top-level after the diagnostic model landed ([ADR 0011](0011-diagnostic-model.md)): every `goraph init` workspace runs `go tool goraph report` from its `justfile`, so moving them would break existing workspaces. A `goraph conformance` group, if added, keeps them as aliases.
 - Proposal v2.1 documents stay as the compiler specification; v3 governs where they differ.

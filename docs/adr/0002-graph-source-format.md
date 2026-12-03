@@ -12,7 +12,7 @@ No maintained Go library parses Mermaid. See [`prior-art.md`](../design/prior-ar
 
 ## Decision
 
-Authors write YAML only. The compiler decodes YAML with line and column positions and rejects unknown keys. The compiler writes one `.mmd` file per feature, operation, and workflow from the IR. Those files are protected. `generate --check` compares them like Go output. GitHub renders them in pull requests, so reviewers still review diagrams.
+Authors write YAML only. The compiler decodes YAML with line and column positions and rejects unknown keys. The compiler writes one `.mmd` file per operation from the IR, and will write one per feature and per workflow once those reach the IR. Those files are protected. `generate --check` compares them like Go output. GitHub renders them in pull requests, so reviewers still review diagrams.
 
 A later milestone may accept restricted Mermaid as input. The condition is a round trip: parsing a generated `.mmd` file and generating it again must produce the same bytes.
 

@@ -4,7 +4,9 @@ package workspace
 import (
 	"bytes"
 	"cmp"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -114,7 +116,7 @@ func Check(root string, plan *gen.Plan) ([]diag.Diagnostic, error) {
 			return nil, err
 		case !bytes.Equal(disk, f.Data):
 			n.failed = true
-			add(diag.Fail, f.Path, firstDiff(disk, f.Data), n.symbol, "differs from the generated file")
+			add(diag.Fail, f.Path, firstDiff(disk, f.Data), n.symbol, differs(f.Path, disk, f.Data))
 		}
 	}
 	for _, n := range nodes {
@@ -142,6 +144,20 @@ func Check(root string, plan *gen.Plan) ([]diag.Diagnostic, error) {
 		}
 	}
 	return out, nil
+}
+
+// differs says why a compiler-owned file drifted. A lock that differs in its Go version names both, since go/format
+// output may change between Go releases (risk R6).
+func differs(path string, disk, want []byte) string {
+	if path == ".goraph/generation.lock" {
+		var d, w struct {
+			Go string `json:"go"`
+		}
+		if json.Unmarshal(disk, &d) == nil && json.Unmarshal(want, &w) == nil && d.Go != w.Go {
+			return fmt.Sprintf("generated with %s, checked with %s; run under %s, or run goraph generate", d.Go, w.Go, d.Go)
+		}
+	}
+	return "differs from the generated file"
 }
 
 // firstDiff returns the 1-based line of the first differing byte.
