@@ -1,6 +1,6 @@
 # ADR 0001: Go is the first target, on the Lean Go runtime
 
-- Status: Accepted
+- Status: Accepted; the template is now `goraph-template`, see [ADR 0016](0016-goraph-template-and-go-tooling-checks.md)
 - Date: 2026-12-01
 - Decided by: project owner
 

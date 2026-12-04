@@ -1,6 +1,6 @@
 # ADR 0008: The compiler repository is separate from generated workspaces
 
-- Status: Accepted
+- Status: Accepted; workspaces start from `goraph-template` ([ADR 0016](0016-goraph-template-and-go-tooling-checks.md))
 - Date: 2026-12-01
 
 ## Context

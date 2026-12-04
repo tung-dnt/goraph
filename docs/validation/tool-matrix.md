@@ -2,6 +2,8 @@
 
 Status: research for [proposal v3](../proposal/v3-go-validation.md) §9, 2026-12-01. Every cell is labelled `[verified: source]`, `[inference]`, or `[unknown]`; sources are keyed at the end. No tool here has been run against Lean Go yet. Correction after the research: `go list -m -versions golang.org/x/vuln` shows v1.10.0 as the newest govulncheck, and this repository's CI already runs it; the v1.1.4 below is stale.
 
+> 2026-12-04: `goraph guard` was deleted ([ADR 0016](../adr/0016-goraph-template-and-go-tooling-checks.md)). Where this document describes the guard runner, tier selection, baselines, or `guard.yaml`, it is history; golangci-lint, `go test -race`, govulncheck, and gitleaks run from the goraph template instead.
+
 ## A. Go code tools
 
 | tool | purpose in goraph rule terms | latest stable (date) | license | maintained? (last release) | machine-readable output (exact flag) | bundled in golangci-lint v2? (linter name) | install / pin | gotchas |

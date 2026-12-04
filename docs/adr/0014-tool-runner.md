@@ -1,6 +1,6 @@
 # ADR 0014: golangci-lint hosts linters it bundles; Goraph analyzers run in-process; tools are pinned through the module
 
-- Status: Accepted
+- Status: Superseded by [ADR 0016](0016-goraph-template-and-go-tooling-checks.md)
 - Date: 2026-12-01
 
 ## Context

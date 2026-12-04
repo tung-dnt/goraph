@@ -112,29 +112,3 @@ func (r *Registry) Get(id string) Rule {
 	}
 	return r.Rules[i]
 }
-
-// ForLinter maps a golangci-lint finding to its rule: a rule whose analyzer is "<linter>/<check>" matches
-// when the finding's text starts with "<check>:", one whose analyzer is "<linter>" matches the linter,
-// and QUA-000 takes everything else.
-func (r *Registry) ForLinter(linter, text string) Rule {
-	var byLinter *Rule
-	for i, rule := range r.Rules {
-		if rule.Detector.Engine != "golangci-lint" {
-			continue
-		}
-		l, check, hasCheck := strings.Cut(rule.Detector.Analyzer, "/")
-		if l != linter {
-			continue
-		}
-		if hasCheck && strings.HasPrefix(text, check+":") {
-			return rule
-		}
-		if !hasCheck {
-			byLinter = &r.Rules[i]
-		}
-	}
-	if byLinter != nil {
-		return *byLinter
-	}
-	return r.Get("QUA-000")
-}

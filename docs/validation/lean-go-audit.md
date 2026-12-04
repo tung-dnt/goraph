@@ -2,6 +2,8 @@
 
 Status: read-only audit of `~/projects/lean-go` for [proposal v3](../proposal/v3-go-validation.md), 2026-12-01, at local HEAD `5e5c4227` on `feat/workflow-foundation` (unpushed; `origin/main` is `fbee63d9`). Citations are `path:line` in that working tree. Nothing was built or run.
 
+> 2026-12-04: `goraph guard` was deleted ([ADR 0016](../adr/0016-goraph-template-and-go-tooling-checks.md)). Where this document describes the guard runner, tier selection, baselines, or `guard.yaml`, it is history; golangci-lint, `go test -race`, govulncheck, and gitleaks run from the goraph template instead.
+
 - HEAD is `refs/heads/feat/workflow-foundation` at `5e5c4227`, subject "refactor: use leanflow for the workflow runtime". [verified: .git/HEAD; .git/refs/heads/feat/workflow-foundation; .git/COMMIT_EDITMSG]
 - `origin/main` is `fbee63d9`. The loose ref wins over the stale `packed-refs` entry (`2800dc24`). `git log origin/main -1` should show `fbee63d`; its subject is [unknown]. [verified: .git/refs/remotes/origin/main; its reflog, fast-forward 7a78316→fbee63d]
 - Local `main` is `7a78316`, one fast-forwarded commit behind `origin/main`. [verified: .git/refs/heads/main; origin/main reflog]

@@ -1,6 +1,6 @@
 # ADR 0006: Generated workspaces import Lean Go's workflow and worker packages
 
-- Status: Superseded by [ADR 0009](0009-leanflow-runtime.md)
+- Status: Superseded by [ADR 0009](0009-leanflow-runtime.md); the Lean Go repository itself was replaced as template by [ADR 0016](0016-goraph-template-and-go-tooling-checks.md)
 - Date: 2026-12-01
 
 ## Context

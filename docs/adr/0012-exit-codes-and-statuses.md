@@ -1,6 +1,6 @@
 # ADR 0012: Exit codes, blocking statuses, baselines, and exceptions
 
-- Status: Accepted
+- Status: Accepted; the `guard` commands named below were removed by [ADR 0016](0016-goraph-template-and-go-tooling-checks.md), so `.goraph/guard.yaml` and baselines no longer exist
 - Date: 2026-12-01
 
 ## Context

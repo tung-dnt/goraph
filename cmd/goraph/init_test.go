@@ -8,22 +8,27 @@ import (
 	"testing"
 )
 
-// fixtureTemplate is a git repository shaped like the Lean Go template, in the parts goraph init edits.
-func fixtureTemplate(t *testing.T, justfile string) string {
+// templateGoraphYaml is the part of the template's goraph.yaml that init must keep.
+const templateGoraphYaml = "module: github.com/tung-dnt/goraph-template\narchitecture:\n  domains: [note]\n  exclude: [\"cmd/**\", \"pkg/**\"]\n"
+
+// fixtureTemplate is a git repository shaped like the goraph template, in the parts goraph init edits.
+// A file named in omit is left out.
+func fixtureTemplate(t *testing.T, omit string) string {
 	t.Helper()
 	dir := t.TempDir()
 	files := map[string]string{
-		"go.mod":                     "module github.com/tung-dnt/lean-go\n\ngo 1.27\n",
-		"main.go":                    "package main\n\nimport \"github.com/tung-dnt/lean-go/pkg/x\"\n\nfunc main() { x.Hi() }\n",
-		"pkg/x/x.go":                 "package x\n\n// Module is the module path.\nconst Module = \"github.com/tung-dnt/lean-go\"\n\n// Hi does nothing.\nfunc Hi() {}\n",
-		"internal/note/note.go":      "package note\n",
-		"internal/server/server.go":  "package server\n",
-		"README.md":                  "Built on the [lean-go](https://github.com/tung-dnt/lean-go) template.\n",
-		"config/config.yaml":         "app:\n  name: \"leango\"\n",
-		"docker-compose.yml":         "services:\n  db:\n    container_name: leango-postgres\n",
-		"justfile":                   justfile,
-		".github/workflows/test.yml": "jobs:\n  test:\n    env:\n      POSTGRES_USER: leango\n    steps:\n    - name: Lint\n      run: just lint\n",
+		"go.mod":                    "module github.com/tung-dnt/goraph-template\n\ngo 1.27\n",
+		"goraph.yaml":               templateGoraphYaml,
+		"cmd/app/main.go":           "package main\n\nimport \"github.com/tung-dnt/goraph-template/pkg/x\"\n\nfunc main() { x.Hi() }\n",
+		"pkg/x/x.go":                "package x\n\n// Module is the module path.\nconst Module = \"github.com/tung-dnt/goraph-template\"\n\n// Hi does nothing.\nfunc Hi() {}\n",
+		"internal/note/domain/n.go": "package domain\n",
+		"README.md":                 "Built on the [goraph-template](https://github.com/tung-dnt/goraph-template) template.\n",
+		"config/config.yaml":        "app:\n  name: \"goraphtemplate\"\n",
+		"docker-compose.yml":        "services:\n  db:\n    container_name: goraphtemplate-postgres\n",
+		"justfile":                  "check: graph\n    echo goraphtemplate\n",
+		".github/workflows/ci.yml":  "env:\n  POSTGRES_USER: goraphtemplate\n",
 	}
+	delete(files, omit)
 	for rel, content := range files {
 		p := filepath.Join(dir, rel)
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -41,8 +46,6 @@ func fixtureTemplate(t *testing.T, justfile string) string {
 	return dir
 }
 
-const leanJustfile = "lint:\n    echo lint\n\n# Everything CI and a finished task must pass\ncheck: lint\n"
-
 func read(t *testing.T, path string) string {
 	t.Helper()
 	b, err := os.ReadFile(path)
@@ -53,7 +56,7 @@ func read(t *testing.T, path string) string {
 }
 
 func TestInit(t *testing.T) {
-	tmpl := fixtureTemplate(t, leanJustfile)
+	tmpl := fixtureTemplate(t, "")
 	dir := filepath.Join(t.TempDir(), "hrm")
 	if code, out := goraph(t, "init", "--template", tmpl, "--goraph-version", "", "example.com/acme/hrm-app", dir); code != 0 {
 		t.Fatalf("init: exit %d\n%s", code, out)
@@ -61,15 +64,15 @@ func TestInit(t *testing.T) {
 
 	checks := []struct{ file, want string }{
 		{"go.mod", "module example.com/acme/hrm-app\n"},
-		{"main.go", `"example.com/acme/hrm-app/pkg/x"`},
+		{"cmd/app/main.go", `"example.com/acme/hrm-app/pkg/x"`},
 		{"pkg/x/x.go", `const Module = "example.com/acme/hrm-app"`},
-		{"README.md", "https://github.com/tung-dnt/lean-go"},
+		{"README.md", "https://github.com/tung-dnt/goraph-template"},
 		{"config/config.yaml", `name: "hrmapp"`},
 		{"docker-compose.yml", "container_name: hrmapp-postgres"},
-		{".github/workflows/test.yml", "POSTGRES_USER: hrmapp\n    steps:\n    - name: Goraph\n      if: ${{ !cancelled() }}\n      run: just graph\n\n    - name: Lint\n"},
-		{"justfile", "graph:\n    go tool goraph validate\n    go tool goraph report\n\n# Everything CI and a finished task must pass\ncheck: graph lint\n"},
+		{"justfile", "echo hrmapp"},
+		{".github/workflows/ci.yml", "POSTGRES_USER: hrmapp\n"},
 		{"goraph.yaml", "module: example.com/acme/hrm-app\ntemplate:\n  url: \"" + tmpl + "\"\n  commit: "},
-		{"goraph.yaml", "architecture:\n  exclude: [\"cmd/**\", \"pkg/**\", \"public/**\", \"internal/server/servertest\", \"internal/note/**\"]\n"},
+		{"goraph.yaml", "architecture:\n  domains: [note]\n  exclude: [\"cmd/**\", \"pkg/**\"]\n"},
 		{".goraph/ir.json", `"module": "example.com/acme/hrm-app"`},
 	}
 	for _, c := range checks {
@@ -89,19 +92,19 @@ func TestInit(t *testing.T) {
 }
 
 func TestInitRefuses(t *testing.T) {
-	tmpl := fixtureTemplate(t, leanJustfile)
+	tmpl := fixtureTemplate(t, "")
 	full := t.TempDir()
 	if err := os.WriteFile(filepath.Join(full, "keep.txt"), []byte("mine"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	drifted := fixtureTemplate(t, "lint:\n    echo lint\n")
+	drifted := fixtureTemplate(t, "goraph.yaml")
 
 	cases := []struct {
 		name, tmpl, module, dir, want string
 	}{
 		{"non-empty-dir", tmpl, "example.com/hrm", full, "is not empty"},
 		{"bad-module", tmpl, "Not A Module", filepath.Join(t.TempDir(), "x"), "is not a module path"},
-		{"template-drift", drifted, "example.com/hrm", filepath.Join(t.TempDir(), "x"), "update goraph init for the new template"},
+		{"template-drift", drifted, "example.com/hrm", filepath.Join(t.TempDir(), "x"), "template file goraph.yaml"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

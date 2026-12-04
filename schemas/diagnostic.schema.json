@@ -2,7 +2,7 @@
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "https://github.com/tung-dnt/goraph/schemas/diagnostic.schema.json",
 	"title": "Goraph diagnostic report",
-	"description": "Output of goraph guard check, arch check, and conformance check (ADR 0011).",
+	"description": "Output of goraph arch check and conformance check (ADR 0011).",
 	"type": "object",
 	"additionalProperties": false,
 	"required": ["schema_version", "tool", "diagnostics"],

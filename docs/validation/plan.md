@@ -2,13 +2,15 @@
 
 Status: Phase 0 output for [proposal v3](../proposal/v3-go-validation.md), 2026-12-01. Milestones V1 to V8 are the proposal's phases 1 to 8. Each starts only after the one before exits. The compiler milestones in [milestones.md](../design/milestones.md) continue in parallel and are not blocked by these.
 
+> 2026-12-04: `goraph guard` was deleted ([ADR 0016](../adr/0016-goraph-template-and-go-tooling-checks.md)). Where this document describes the guard runner, tier selection, baselines, or `guard.yaml`, it is history; golangci-lint, `go test -race`, govulncheck, and gitleaks run from the goraph template instead.
+
 ## Inputs
 
 - [Assessment](assessment.md): what Goraph has today and what carries over.
 - [Lean Go audit](lean-go-audit.md): the first "existing repository" and the `lean-go` profile's source of truth.
 - [Tool matrix](tool-matrix.md): versions, outputs, and limits of reused tools.
 - ADRs [0010](../adr/0010-go-validation-scope.md) scope, [0011](../adr/0011-diagnostic-model.md) diagnostics, [0012](../adr/0012-exit-codes-and-statuses.md) exit codes and baselines, [0013](../adr/0013-architecture-policy.md) architecture policy, [0014](../adr/0014-tool-runner.md) tool runner.
-- Schemas: [guard](../../schemas/guard.schema.json), [architecture](../../schemas/architecture.schema.json), [rule](../../schemas/rule.schema.json), [diagnostic](../../schemas/diagnostic.schema.json).
+- Schemas: [architecture](../../schemas/architecture.schema.json), [rule](../../schemas/rule.schema.json), [diagnostic](../../schemas/diagnostic.schema.json).
 
 ## The first vertical slice (V1)
 

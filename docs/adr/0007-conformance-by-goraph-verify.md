@@ -1,6 +1,6 @@
 # ADR 0007: `goraph verify` owns graph conformance, and existing gates stay as they are
 
-- Status: Accepted
+- Status: Accepted; Lean Go's gates now live in `goraph-template` ([ADR 0016](0016-goraph-template-and-go-tooling-checks.md))
 - Date: 2026-12-01
 
 ## Context

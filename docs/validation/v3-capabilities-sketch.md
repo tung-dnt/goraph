@@ -2,6 +2,8 @@
 
 Status: design sketch for milestone V3 of the [validation plan](plan.md), 2026-12-02. Accepted deviations are recorded at the end with who accepted them.
 
+> 2026-12-04: `goraph guard` was deleted ([ADR 0016](../adr/0016-goraph-template-and-go-tooling-checks.md)). Where this document describes the guard runner, tier selection, baselines, or `guard.yaml`, it is history; golangci-lint, `go test -race`, govulncheck, and gitleaks run from the goraph template instead.
+
 ## Goal
 
 Find what each package's code does (writes the database, starts a goroutine, calls the network) with `go/types`, and reject effects its layer does not allow. A query that mutates fails (ARC-005), a goroutine in a business layer fails (CON-002), an adapter calling an approved command that writes passes, and a call whose target cannot be resolved is UNKNOWN, never PASS.
@@ -95,6 +97,6 @@ Accepted by the lead on 2026-12-02:
 
 - `goraph generate` writes `.goraph/architecture.yaml` (extends `goraph-native`, the IR's domains) as a compiler-owned file, and `verify-conformance` and `report` run `arch check` with it. ARC-002 and CON-002 come only from `internal/arch`; `internal/verify` keeps leaf placement, signatures, placeholders, ownership, package state (CON-008) and ARC-021. Rejected: building the policy in memory, because standalone `arch check` and CI would not see the same file.
 - ARC-002 findings name the importing package and CON-002 findings the function holding the `go` statement, not the graph node; the reject expects changed accordingly.
-- The `.goraph` directory itself is shared with guard, so only its subdirectories are protected against extra files (reject case `guard-config-shared`).
+- Only the subdirectories of `.goraph` are protected against extra files, because the directory also holds workspace-owned files (the reject case `guard-config-shared` is retired with `guard`).
 
 Open, for the owner: a compiler-owned policy leaves a workspace nowhere to add bindings, `delegate_to` or excludes (likely a `goraph.yaml` section that `generate` merges); and a `goraph init` workspace with a feature now fails ARC-016 on Lean Go's template packages until ADR 0013's Lean Go change lands.

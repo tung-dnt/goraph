@@ -1,8 +1,9 @@
-// Package scaffold creates a new Goraph workspace from the Lean Go template.
+// Package scaffold creates a new Goraph workspace from the goraph template.
 //
-// It does the template's own "Start a project" steps that a program can do safely (LEANGO.md): rename the
-// module and its import paths, rename the local app name, and start fresh git history. It then adds the Goraph
-// files and gates. Removing the example note domain stays a manual step.
+// It does the template's "Start a project" steps that a program can do safely: rename the module and its import
+// paths, rename the local app name, record which template commit the workspace came from, and start fresh git
+// history. The template already carries goraph.yaml, the graph gate, and its Go tooling config. Removing the
+// example note domain stays a manual step.
 package scaffold
 
 import (
@@ -18,11 +19,11 @@ import (
 	"strings"
 )
 
-// DefaultTemplate is the Lean Go template repository.
-const DefaultTemplate = "https://github.com/tung-dnt/lean-go.git"
+// DefaultTemplate is the goraph template repository.
+const DefaultTemplate = "https://github.com/tung-dnt/goraph-template.git"
 
 // templateModule is the module path of the template, replaced by the new module.
-const templateModule = "github.com/tung-dnt/lean-go"
+const templateModule = "github.com/tung-dnt/goraph-template"
 
 // Options configure Init.
 type Options struct {
@@ -36,13 +37,13 @@ type Options struct {
 
 var (
 	moduleRe = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*(/[A-Za-z0-9_.-]+)+$`)
-	appWord  = regexp.MustCompile(`\bleango\b`)
+	appWord  = regexp.MustCompile(`\bgoraphtemplate\b`)
 	// The template path is a prefix of every import, so match it only before a quote, a slash or a line end.
 	templateRe = regexp.MustCompile(`(?m)` + regexp.QuoteMeta(templateModule) + `(["/]|$)`)
 )
 
-// appFiles hold the template's app name "leango": database settings, Docker Compose, justfile, and CI.
-var appFiles = []string{"config/config.yaml", "docker-compose.yml", "justfile", ".github/workflows/test.yml"}
+// appFiles hold the template's app name "goraphtemplate": database settings, Docker Compose, justfile, and CI.
+var appFiles = []string{"config/config.yaml", "docker-compose.yml", "justfile", ".github/workflows/ci.yml"}
 
 // Init clones the template into a temporary sibling of opts.Dir and moves it into place only when every step worked.
 func Init(opts Options) (err error) {
@@ -141,16 +142,13 @@ func appName(module string) string {
 	return b.String()
 }
 
-// renameModule rewrites go.mod and every Go import of the template module, then gofmts the changed files.
+// renameModule rewrites go.mod, goraph.yaml, and every Go import of the template module, then gofmts the changed files.
 func renameModule(root *os.Root, module string) error {
 	return fs.WalkDir(root.FS(), ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() && d.Name() == "node_modules" {
-			return fs.SkipDir
-		}
-		if !d.Type().IsRegular() || (d.Name() != "go.mod" && filepath.Ext(path) != ".go") {
+		if !d.Type().IsRegular() || (d.Name() != "go.mod" && d.Name() != "goraph.yaml" && filepath.Ext(path) != ".go") {
 			return nil
 		}
 		data, err := root.ReadFile(path)
@@ -192,77 +190,25 @@ func edit(root *os.Root, rel string, fn func([]byte) ([]byte, error)) error {
 	return root.WriteFile(rel, out, 0o644)
 }
 
-const graphRecipe = `
-# Goraph gates: specs valid, generated code unchanged, leaves implemented, boundaries kept
-graph:
-    go tool goraph validate
-    go tool goraph report
-`
+// moduleLine is goraph.yaml's module key; the template block goes right after it.
+var moduleLine = regexp.MustCompile(`(?m)^module:.*\n`)
 
-const graphStep = `    - name: Goraph
-      if: ${{ !cancelled() }}
-      run: just graph
-
-`
-
-func insertBefore(anchor, text string) func([]byte) ([]byte, error) {
-	return func(b []byte) ([]byte, error) {
-		i := bytes.Index(b, []byte(anchor))
-		if i < 0 {
-			return nil, fmt.Errorf("anchor %q not found; update goraph init for the new template", anchor)
-		}
-		return append(b[:i:i], append([]byte(text), b[i:]...)...), nil
-	}
-}
-
-// templateExclude lists the template's packages that the generated policy leaves to Lean Go's own architecture test
-// (ADR 0013): its commands, shared packages, assets and test harness, and every internal/<d> but server and external,
-// which goraph-native judges.
-func templateExclude(root *os.Root) ([]string, error) {
-	out := []string{"cmd/**", "pkg/**", "public/**", "internal/server/servertest"}
-	entries, err := fs.ReadDir(root.FS(), "internal")
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, err
-	}
-	for _, e := range entries {
-		if e.IsDir() && e.Name() != "server" && e.Name() != "external" {
-			out = append(out, "internal/"+e.Name()+"/**")
-		}
-	}
-	return out, nil
-}
-
+// addGoraph records the template origin in the template's own goraph.yaml, keeping its architecture section.
 func addGoraph(root *os.Root, opts Options, commit string) error {
-	exclude, err := templateExclude(root)
-	if err != nil {
-		return err
-	}
-	files := map[string]string{
-		"goraph.yaml": fmt.Sprintf("module: %s\ntemplate:\n  url: %q\n  commit: %s\n", opts.Module, opts.Template, commit) +
-			"# Lean Go's architecture test judges the template's packages; goraph judges the domains, server and external.\n" +
-			"architecture:\n  exclude: [\"" + strings.Join(exclude, `", "`) + "\"]\n",
-		"specs/records/.gitkeep":  "",
-		"specs/features/.gitkeep": "",
-	}
-	for rel, content := range files {
-		if err := root.MkdirAll(filepath.Dir(rel), 0o755); err != nil {
+	for _, dir := range []string{"specs/records", "specs/features"} {
+		if err := root.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
-		if err := root.WriteFile(rel, []byte(content), 0o644); err != nil {
+		if err := root.WriteFile(dir+"/.gitkeep", nil, 0o644); err != nil {
 			return err
 		}
 	}
-	if err := edit(root, "justfile", func(b []byte) ([]byte, error) {
-		b, err := insertBefore("\n# Everything CI and a finished task must pass", graphRecipe)(b)
-		if err != nil {
-			return nil, err
+	return edit(root, "goraph.yaml", func(b []byte) ([]byte, error) {
+		loc := moduleLine.FindIndex(b)
+		if loc == nil {
+			return nil, errors.New("no module line; update goraph init for the new template")
 		}
-		if !bytes.Contains(b, []byte("\ncheck: ")) {
-			return nil, errors.New(`recipe "check" not found; update goraph init for the new template`)
-		}
-		return bytes.Replace(b, []byte("\ncheck: "), []byte("\ncheck: graph "), 1), nil
-	}); err != nil {
-		return err
-	}
-	return edit(root, ".github/workflows/test.yml", insertBefore("    - name: Lint\n", graphStep))
+		block := fmt.Sprintf("template:\n  url: %q\n  commit: %s\n", opts.Template, commit)
+		return append(b[:loc[1]:loc[1]], append([]byte(block), b[loc[1]:]...)...), nil
+	})
 }

@@ -2,6 +2,8 @@
 
 Status: Phase 0 of [proposal v3](../proposal/v3-go-validation.md), 2026-12-01. Evidence is `path:line` at commit `a678b40`. Lean Go facts are in [lean-go-audit.md](lean-go-audit.md); tool facts are in [tool-matrix.md](tool-matrix.md).
 
+> 2026-12-04: `goraph guard` was deleted ([ADR 0016](../adr/0016-goraph-template-and-go-tooling-checks.md)). Where this document describes the guard runner, tier selection, baselines, or `guard.yaml`, it is history; golangci-lint, `go test -race`, govulncheck, and gitleaks run from the goraph template instead.
+
 ## Summary
 
 Goraph today is the compiler and conformance half of v3: specs, IR, generator, and syntax-level checks of generated code and leaves. Nothing of the guardrail or architecture products exists: no package loading (`go/packages`), no `go/analysis` analyzers, no tool runner, no configuration or profiles, no baseline, no SARIF. The pieces that carry over are the strict YAML decoder, the obligation report, the drift check, and the rejection-suite fixture style.

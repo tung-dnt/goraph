@@ -14,7 +14,7 @@ import (
 func initWorkspace(args []string, stderr io.Writer) int {
 	fl := flag.NewFlagSet("init", flag.ContinueOnError)
 	fl.SetOutput(stderr)
-	template := fl.String("template", scaffold.DefaultTemplate, "git URL or path of the Lean Go template")
+	template := fl.String("template", scaffold.DefaultTemplate, "git URL or path of the goraph template")
 	ref := fl.String("ref", "", "template branch or tag (default: its default branch)")
 	version := fl.String("goraph-version", selfVersion(), `goraph version to pin as a Go tool; "" skips it`)
 	if err := fl.Parse(args); err != nil || fl.NArg() != 2 {

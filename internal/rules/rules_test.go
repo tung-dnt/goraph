@@ -50,26 +50,3 @@ func TestFixturesExist(t *testing.T) {
 		}
 	}
 }
-
-func TestForLinter(t *testing.T) {
-	reg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cases := []struct{ linter, text, want string }{
-		{"errcheck", "Error return value of `os.Remove` is not checked", "QUA-002"},
-		{"govet", "copylocks: passes lock by value: example.com/m.Counter contains sync.Mutex", "CON-006"},
-		{"govet", "printf: fmt.Sprintf format %d has arg s of wrong type string", "QUA-000"},
-		{"ineffassign", "ineffectual assignment to x", "QUA-000"},
-		{"bodyclose", "response body must be closed", "MEM-006"},
-		{"sqlclosecheck", "Rows/Stmt/NamedStmt was not closed", "MEM-007"},
-		{"rowserrcheck", "rows.Err must be checked", "MEM-008"},
-		{"govet", "lostcancel: the cancel function returned by context.WithTimeout should be called, not discarded, to avoid a context leak", "CTX-001"},
-		{"contextcheck", "Non-inherited new context, use function like `context.WithXXX` instead", "CTX-002"},
-	}
-	for _, c := range cases {
-		if got := reg.ForLinter(c.linter, c.text).ID; got != c.want {
-			t.Errorf("ForLinter(%q, %q) = %s, want %s", c.linter, c.text, got, c.want)
-		}
-	}
-}

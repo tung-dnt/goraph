@@ -1,6 +1,6 @@
 # ADR 0010: Goraph is four Go-only products; guardrails and architecture stand alone
 
-- Status: Accepted
+- Status: Accepted, amended by [ADR 0016](0016-goraph-template-and-go-tooling-checks.md): the guard product is dropped, Go tooling runs the guardrails; Goraph keeps arch, compiler, and conformance
 - Date: 2026-12-01
 - Amends: [proposal v2.1](../proposal/README.md) scope, by [proposal v3](../proposal/v3-go-validation.md)
 
