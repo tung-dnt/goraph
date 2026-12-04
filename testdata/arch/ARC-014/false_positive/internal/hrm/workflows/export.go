@@ -1,9 +1,9 @@
 package workflows
 
-import "example.com/fx/internal/hrm/operations"
+import "example.com/fx/internal/hrm/commands"
 
-// Export asks the operation.
-func Export() error { return operations.WriteFile("export.txt") }
+// Export asks the command.
+func Export() error { return commands.WriteFile("export.txt") }
 
 // Shadow calls a function of a variable named os.
 func Shadow() {

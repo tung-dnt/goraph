@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
+	"example.com/hrm/internal/hrm/commands"
 	"example.com/hrm/internal/hrm/domain"
-	"example.com/hrm/internal/hrm/operations"
 )
 
 type allow struct{ granted string }
@@ -26,7 +26,7 @@ func input(requested, available int) domain.ApproveInput {
 }
 
 func TestApprove_ValidApproval(t *testing.T) {
-	got, err := operations.Approve(context.Background(), allow{"hrm.leave.approve"}, input(3, 10))
+	got, err := commands.Approve(context.Background(), allow{"hrm.leave.approve"}, input(3, 10))
 	if err != nil {
 		t.Fatalf("Approve: %v", err)
 	}
@@ -37,7 +37,7 @@ func TestApprove_ValidApproval(t *testing.T) {
 
 func TestApprove_InsufficientBalance(t *testing.T) {
 	in := input(3, 2)
-	got, err := operations.Approve(context.Background(), allow{"hrm.leave.approve"}, in)
+	got, err := commands.Approve(context.Background(), allow{"hrm.leave.approve"}, in)
 	if !errors.Is(err, domain.ErrInsufficientBalance) {
 		t.Fatalf("err = %v, want ErrInsufficientBalance", err)
 	}
@@ -47,7 +47,7 @@ func TestApprove_InsufficientBalance(t *testing.T) {
 }
 
 func TestApprove_Unauthorized(t *testing.T) {
-	if _, err := operations.Approve(context.Background(), allow{"other"}, input(3, 10)); err == nil {
+	if _, err := commands.Approve(context.Background(), allow{"other"}, input(3, 10)); err == nil {
 		t.Fatal("Approve without permission succeeded")
 	}
 }

@@ -27,7 +27,7 @@ const listTimeout = 5 * time.Minute
 // exit 2; a tool failure is an ERROR validator inside the report.
 func Check(ctx context.Context, root, version string, opts Options) (*diag.Report, error) {
 	if _, err := os.Stat(filepath.Join(root, "go.mod")); err != nil {
-		// shortcut: one module at the repository root, as guard does; go.work and nested modules arrive with V8.
+		// shortcut: one module at the repository root; go.work and nested modules arrive with V8.
 		return nil, configErr("%s has no go.mod: this version validates one module at the repository root", root)
 	}
 	pol, err := Load(root, opts.Profile)

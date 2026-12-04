@@ -4,11 +4,11 @@ import (
 	"context"
 	"testing"
 
-	"example.com/hrm/internal/hrm/operations"
+	"example.com/hrm/internal/hrm/commands"
 )
 
 func TestApprove_ExactBalance(t *testing.T) {
-	got, err := operations.Approve(context.Background(), allow{"hrm.leave.approve"}, input(10, 10))
+	got, err := commands.Approve(context.Background(), allow{"hrm.leave.approve"}, input(10, 10))
 	if err != nil {
 		t.Fatalf("Approve: %v", err)
 	}

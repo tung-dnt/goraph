@@ -84,7 +84,7 @@ type Config struct {
 	Architecture yaml.Node `yaml:"architecture"` // what goraph generate adds to the architecture policy, see arch.Section
 }
 
-// Template records the Lean Go template that goraph init cloned.
+// Template records the template repository that goraph init cloned.
 type Template struct {
 	URL    string `yaml:"url"`
 	Commit string `yaml:"commit"`
@@ -196,7 +196,8 @@ type Transition struct {
 	When  string `yaml:"when"`
 }
 
-// Load reads goraph.yaml and every spec under root/specs.
+// Load reads goraph.yaml and every spec under root/specs. A workspace without a specs directory has no spec: it may
+// hold only hand-written domains (arch.Section).
 func Load(root string) (*Workspace, error) {
 	var errs List
 	var cfg Config
@@ -208,6 +209,9 @@ func Load(root string) (*Workspace, error) {
 
 	specs := filepath.Join(root, "specs")
 	err := filepath.WalkDir(specs, func(path string, d fs.DirEntry, err error) error {
+		if path == specs && errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
 		if err != nil || d.IsDir() || filepath.Ext(path) != ".yaml" {
 			return err
 		}

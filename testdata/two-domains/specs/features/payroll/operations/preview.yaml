@@ -1,0 +1,13 @@
+id: pay.salary.preview
+kind: query
+input: pay.amount
+output: pay.amount
+entry: balance
+steps:
+  - id: balance
+    kind: call
+    leaf: pay.salary.balance-of
+    bind:
+      days: input.days
+    next: done
+  - {id: done, kind: return, value: balance}

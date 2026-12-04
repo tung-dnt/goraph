@@ -122,7 +122,7 @@ func TestExampleConforms(t *testing.T) {
 	}
 	// The compiler's own checks say so with a PASS per node. ARC-002 and CON-002 are judged by arch, which reports
 	// findings and one validator record, not a PASS per node.
-	for _, id := range []string{"ARC-020", "ARC-021", "ARC-022", "CON-008", "GRF-002", "GRF-003", "GRF-007", "GRF-009"} {
+	for _, id := range []string{"ARC-020", "ARC-022", "GRF-002", "GRF-003", "GRF-007", "GRF-009"} {
 		if !passed[id] {
 			t.Errorf("report has no PASS for %s", id)
 		}
@@ -136,21 +136,21 @@ func TestExampleConforms(t *testing.T) {
 func TestRepeatedEvidenceStaysDistinct(t *testing.T) {
 	dir := fullCopy(t)
 	leaf := "package commands\n\nimport \"example.com/hrm/internal/hrm/domain\"\n\n" +
-		"var a = 1\nvar b = 2\n\n" +
 		"// DeductBalance implements hrm.leave.deduct-balance.\n" +
-		"func DeductBalance(in domain.DeductInput) (domain.LeaveBalance, error) {\n\treturn in.Balance, nil\n}\n"
+		"func DeductBalance(in domain.DeductInput) (domain.LeaveBalance, error) {\n" +
+		"\t// TODO(goraph): first\n\t// TODO(goraph): second\n\treturn in.Balance, nil\n}\n"
 	if err := os.WriteFile(filepath.Join(dir, "internal/hrm/commands/deduct_balance.go"), []byte(leaf), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	_, rep := jsonReport(t, dir)
 	var lines []int
 	for _, d := range rep.Diagnostics {
-		if d.RuleID == "CON-008" && d.Status == diag.Fail {
+		if d.RuleID == "GRF-002" && d.Status == diag.Fail {
 			lines = append(lines, d.Location.Line)
 		}
 	}
-	if !slices.Equal(lines, []int{5, 6}) {
-		t.Fatalf("CON-008 findings at lines %v, want [5 6]", lines)
+	if !slices.Equal(lines, []int{7, 8}) {
+		t.Fatalf("GRF-002 findings at lines %v, want [7 8]", lines)
 	}
 }
 
@@ -214,7 +214,8 @@ func TestGenerateKeepsImplementedLeaf(t *testing.T) {
 }
 
 // Two domains generate side by side, each with a leaf and an operation named like the other's, under a policy that
-// lists both; the workspace builds and passes every check.
+// lists both; the command of one calls a query leaf of its domain through the queries package. The workspace builds
+// and passes every check.
 func TestTwoDomains(t *testing.T) {
 	dir := fullCopy(t)
 	if err := copyOver(dir, "../../testdata/two-domains"); err != nil {
@@ -226,10 +227,13 @@ func TestTwoDomains(t *testing.T) {
 	if got := read(t, filepath.Join(dir, ".goraph/architecture.yaml")); !strings.Contains(got, "domains:\n  hrm: []\n  pay: []\n") {
 		t.Errorf("the policy does not list both domains:\n%s", got)
 	}
-	for _, f := range []string{"internal/pay/domain/domain.go", "internal/pay/operations/approve.go", "internal/hrm/operations/approve.go"} {
+	for _, f := range []string{"internal/pay/domain/domain.go", "internal/pay/commands/approve.go", "internal/pay/queries/preview.go", "internal/hrm/commands/approve.go"} {
 		if !exists(filepath.Join(dir, f)) {
 			t.Errorf("%s was not generated", f)
 		}
+	}
+	if got := read(t, filepath.Join(dir, "internal/pay/commands/approve.go")); !strings.Contains(got, "queries.BalanceOf(domain.Amount{Days: in.Days})") || !strings.Contains(got, " DeductBalance(domain.Amount{") {
+		t.Errorf("the pay command does not call its query leaf through queries and its command leaf as it is:\n%s", got)
 	}
 	if code, rep := jsonReport(t, dir); code != 0 {
 		for _, d := range rep.Diagnostics {
@@ -243,7 +247,7 @@ func TestTwoDomains(t *testing.T) {
 	}
 }
 
-// A repository leaf receives ctx and the sqlc queries; the operation that calls it takes the queries and passes them
+// A repository leaf receives ctx and the sqlc queries; the action that calls it takes the queries and passes them
 // on, and a leaf that drops them breaks its signature.
 func TestRepositoryLeaf(t *testing.T) {
 	dir := fullCopy(t)
@@ -253,10 +257,10 @@ func TestRepositoryLeaf(t *testing.T) {
 	if code, out := goraph(t, "-C", dir, "generate"); code != 0 {
 		t.Fatalf("generate: exit %d\n%s", code, out)
 	}
-	op := read(t, filepath.Join(dir, "internal/hrm/operations/approve.go"))
-	for _, want := range []string{"auth domain.Authorizer, q *db.Queries, in domain.ApproveInput", "commands.DeductBalance(ctx, q, domain.DeductInput{"} {
+	op := read(t, filepath.Join(dir, "internal/hrm/commands/approve.go"))
+	for _, want := range []string{"auth domain.Authorizer, q *db.Queries, in domain.ApproveInput", " DeductBalance(ctx, q, domain.DeductInput{"} {
 		if !strings.Contains(op, want) {
-			t.Errorf("operations/approve.go lacks %q:\n%s", want, op)
+			t.Errorf("commands/approve.go lacks %q:\n%s", want, op)
 		}
 	}
 	if code, rep := jsonReport(t, dir); code != 0 {
@@ -503,7 +507,7 @@ func TestArchitectureSectionIsMergedIntoThePolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	section := "\narchitecture:\n  exclude: [tools/**]\n  layers:\n    server:\n      delegate_to: [operations]\n  capability_bindings:\n    - " + bindSave + "\n"
+	section := "\narchitecture:\n  domains: [note]\n  exclude: [tools/**]\n  layers:\n    server:\n      delegate_to: [commands]\n  capability_bindings:\n    - " + bindSave + "\n"
 	if err := os.WriteFile(yamlPath, append(src, section...), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -519,7 +523,7 @@ func TestArchitectureSectionIsMergedIntoThePolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"extends: goraph-native", "  hrm: []", "exclude:\n- tools/**", "capability_bindings:", "symbol: Store.Save*", "database.write", "  server:\n"} {
+	for _, want := range []string{"extends: goraph-native", "domains:\n  hrm: []\n  note: []\n", "exclude:\n- tools/**", "capability_bindings:", "symbol: Store.Save*", "database.write", "  server:\n"} {
 		if !strings.Contains(string(got), want) {
 			t.Errorf("policy lacks %q:\n%s", want, got)
 		}
@@ -534,7 +538,7 @@ func TestArchitectureSectionIsMergedIntoThePolicy(t *testing.T) {
 			delegates = l.DelegateTo
 		}
 	}
-	if want := []string{"adapters", "external", "operations"}; !slices.Equal(slices.Sorted(slices.Values(delegates)), want) {
+	if want := []string{"adapters", "commands", "external"}; !slices.Equal(slices.Sorted(slices.Values(delegates)), want) {
 		t.Errorf("server delegates to %v, want the profile's and the section's: %v", delegates, want)
 	}
 	if code, out := goraph(t, "-C", dir, "generate", "--check"); code != 0 {
@@ -563,6 +567,12 @@ func TestArchitectureSectionRejectsWhatItMayNotSay(t *testing.T) {
 		{"exclude generated", "architecture:\n  exclude:\n    - tools/**\n    - internal/**\n", "goraph.yaml:5: architecture.exclude[1]:"},
 		{"bad capability", "architecture:\n  capability_bindings:\n    - {package: example.com/x, capabilities: [database.write, teleport]}\n", "goraph.yaml:4: architecture.capability_bindings[0].capabilities[1]:"},
 		{"bad symbol", "architecture:\n  capability_bindings:\n    - {package: example.com/x, symbol: \"A.B.C\", capabilities: [database.write]}\n", "goraph.yaml:4: architecture.capability_bindings[0].symbol:"},
+		{"domain name", "architecture:\n  domains: [Note]\n", `goraph.yaml:3: architecture.domains[0]: domain "Note" must match`},
+		{"domain is a package of the workspace", "architecture:\n  domains: [server]\n", `goraph.yaml:3: architecture.domains[0]: domain "server" is the package internal/server of the workspace`},
+		{"domain of a feature", "architecture:\n  domains: [hrm]\n", "goraph.yaml:3: architecture.domains[0]: domain hrm is already the domain of a feature"},
+		{"domain twice", "architecture:\n  domains: [note, note]\n", "goraph.yaml:3: architecture.domains[1]: domain note is listed twice"},
+		{"exclude hand-written", "architecture:\n  domains: [note]\n  exclude: [internal/note/commands]\n", "goraph.yaml:4: architecture.exclude[0]: \"internal/note/commands\" excludes internal/note/commands, which is layer commands"},
+		{"exclude adapters", "architecture:\n  exclude: [internal/hrm/adapters]\n", "goraph.yaml:3: architecture.exclude[0]: \"internal/hrm/adapters\" excludes internal/hrm/adapters, which is layer adapters"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -584,5 +594,54 @@ func TestArchitectureSectionRejectsWhatItMayNotSay(t *testing.T) {
 				t.Error("generate wrote files for an invalid section")
 			}
 		})
+	}
+}
+
+// A hand-written domain that architecture.domains lists is judged by the generated policy although no feature names it:
+// generate writes the policy for a workspace without a feature, and report runs the check.
+func TestHandWrittenDomain(t *testing.T) {
+	dir := t.TempDir()
+	files := map[string]string{
+		"goraph.yaml":                    "module: example.com/note\narchitecture:\n  domains: [note]\n",
+		"go.mod":                         "module example.com/note\n\ngo 1.27\n",
+		"internal/note/domain/domain.go": "package domain\n\n// Note is a note.\ntype Note struct{ Title string }\n",
+		"internal/note/commands/create.go": "package commands\n\nimport \"example.com/note/internal/note/domain\"\n\n" +
+			"// Create makes a note.\nfunc Create(title string) domain.Note { return domain.Note{Title: title} }\n",
+		"internal/note/adapters/httpapi/handler.go": "package httpapi\n\nimport \"example.com/note/internal/note/commands\"\n\n" +
+			"// Create handles a request.\nfunc Create(title string) string { return commands.Create(title).Title }\n",
+	}
+	for name, content := range files {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if code, out := goraph(t, "-C", dir, "generate"); code != 0 {
+		t.Fatalf("generate: exit %d\n%s", code, out)
+	}
+	if got := read(t, filepath.Join(dir, filepath.FromSlash(arch.File))); !strings.Contains(got, "domains:\n  note: []\n") {
+		t.Errorf("the policy does not list the hand-written domain:\n%s", got)
+	}
+	if code, out := goraph(t, "-C", dir, "generate", "--check"); code != 0 {
+		t.Fatalf("generate --check: exit %d\n%s", code, out)
+	}
+	code, rep := jsonReport(t, dir)
+	if code != 0 || !slices.ContainsFunc(rep.Validators, func(v diag.Validator) bool { return v.ID == "goraph-arch" && v.Status == diag.Pass }) {
+		t.Fatalf("report: exit %d, want 0 with a passing goraph-arch validator: %+v", code, rep)
+	}
+
+	breaking := filepath.Join(dir, "internal/note/commands/create.go")
+	reaching := strings.Replace(files["internal/note/commands/create.go"], "import ", "import _ \"net/http\"\nimport ", 1)
+	if err := os.WriteFile(breaking, []byte(reaching), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, rep = jsonReport(t, dir)
+	if !slices.ContainsFunc(rep.Diagnostics, func(d diag.Diagnostic) bool {
+		return d.RuleID == "ARC-002" && d.Status == diag.Fail && d.Location.Symbol == "internal/note/commands"
+	}) {
+		t.Errorf("a hand-written command that imports net/http passes the architecture check: %+v", rep.Diagnostics)
 	}
 }

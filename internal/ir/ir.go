@@ -68,6 +68,14 @@ const (
 	LeafQuery   LeafKind = "query"
 )
 
+// Package is the package of a domain that holds the leaves and the operations of this kind, which share one layer.
+func (k LeafKind) Package() string {
+	if k == LeafQuery {
+		return "queries"
+	}
+	return "commands"
+}
+
 // Leaf is a hand-written function with a signature fixed by the IR.
 type Leaf struct {
 	ID     ID       `json:"id"`
@@ -98,7 +106,7 @@ type Transition struct {
 	When  string `json:"when,omitempty"`
 }
 
-// Operation is a processing tree that the compiler writes in full.
+// Operation is a processing tree that the compiler writes in full, as a file of the package of its kind.
 type Operation struct {
 	ID         ID       `json:"id"`
 	Kind       LeafKind `json:"kind"`

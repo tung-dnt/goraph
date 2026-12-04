@@ -14,7 +14,7 @@ Goraph compiles an approved feature graph into ordinary Go code. The compiler ow
 | Spec | A YAML file under `specs/` that a human approves. Specs are the only authoring source ([ADR 0002](../adr/0002-graph-source-format.md)). |
 | IR | The typed, resolved, versioned program built from all specs ([ADR 0003](../adr/0003-versioned-ir.md)). |
 | Leaf | A function with a signature from the IR and a body written by a person or an agent. Leaves live in `commands/` and `queries/`. |
-| Operation | A processing graph. The compiler writes its whole Go body. |
+| Operation | A processing graph. The compiler writes its whole Go body, as an action in `commands/` or `queries/`, beside the leaves ([ADR 0015](../adr/0015-single-processing-layer.md)). |
 | Workflow | A durable state lifecycle. The compiler writes a leanflow `workflow.Definition` for it. |
 | Protected file | A file that the compiler writes and that nobody edits. The ownership manifest records its hash. |
 | Obligation | One checkable claim about the workspace, with a status of `PASS`, `FAIL`, `UNKNOWN`, or `EXEMPT`. |
@@ -137,7 +137,7 @@ Version 1 processing graphs must be trees. Every step except the entry has one p
 {
 	"schema": "goraph.ownership/v1",
 	"files": [
-		{"path": "internal/hrm/operations/approve_leave.go", "owner": "compiler", "sha256": "…"},
+		{"path": "internal/hrm/commands/approve.go", "owner": "compiler", "sha256": "…"},
 		{"path": "internal/hrm/commands/deduct_balance.go", "owner": "implementation", "leaf": "hrm.leave.deduct-balance"}
 	]
 }
@@ -211,46 +211,46 @@ Errors are declared in `feature.yaml` as `errors: [{id, message}]`, and each bec
 
 A `call` step binds every field of the leaf input exactly once. Each binding is an expression whose type must equal the field type. The compiler rejects a missing field, an extra field, and a type mismatch. In an expression, `input` is the operation input, and the ID of an earlier `call` step is that step's output.
 
-A workspace may hold several domains, one per feature's `domain` (not `server`, `external` or `shared`, which are packages of the workspace). Every ID sits in the domain of a feature, and no ID refers to one of another domain: a record field, a leaf or operation input, output or error, and a called leaf stay in their own domain, and `.goraph/architecture.yaml` lists every domain with no edges, so ARC-003 rejects an import across domains in code too. Code that two domains need lives in `internal/shared`. Each domain gets its own six packages. Two IDs of one domain whose last segments generate the same file are rejected.
+A workspace may hold several domains, one per feature's `domain` (not `server`, `external` or `shared`, which are packages of the workspace). Every ID sits in the domain of a feature, and no ID refers to one of another domain: a record field, a leaf or operation input, output or error, and a called leaf stay in their own domain, and `.goraph/architecture.yaml` lists every domain with no edges, so ARC-003 rejects an import across domains in code too. Code that two domains need lives in `internal/shared`. Each domain gets its own packages ([Generated layout](#generated-layout)). Two IDs of one domain whose last segments generate the same file are rejected; a leaf and an operation of one kind share `commands/` or `queries/`, so they collide there too, and `leaves_contract.go` is reserved.
 
 ## Generated layout
 
-The graph profile of Lean Go uses six packages per domain, as proposal 03 specifies. Original Lean Go stays usable without Goraph.
+Commands and queries are one processing layer ([ADR 0015](../adr/0015-single-processing-layer.md)): a command implements one business action and a query a read-only one, and the compiler writes the action of an operation into the package of its kind, beside the leaves. Ownership is per file, so a directory never grants the right to edit. There is no `operations/` package, and no service or use-case package in its place. Repositories that keep the layout of Lean Go use the `lean-go` profile, and stay usable without Goraph.
 
 ```text
 internal/<domain>/
 	domain/       compiler    records, errors, capability interfaces
-	operations/   compiler    one file per operation, plus leaves_contract.go
+	commands/     per file    the action of each command operation and leaves_contract.go (compiler), one file per command leaf (implementation)
+	queries/      per file    the same for queries
 	workflows/    compiler    one leanflow definition and typed API per workflow
-	adapters/     compiler    HTTP and worker adapters (M1)
-	commands/     implementation   one file per command leaf
-	queries/      implementation   one file per query leaf
+	adapters/     compiler    HTTP and worker adapters, with their sub-packages (M1)
 internal/external/db/   compiler and sqlc (M1)
 internal/server/        compiler writes wiring, maintainer owns lifecycle
 ```
 
+An operation with `kind: command` becomes `commands/<last segment of its id>.go`, and one with `kind: query` becomes `queries/<…>.go`. The action calls the leaves of its own package as they are. A command may call query leaves through the `queries` package, as the policy lets `commands` import `queries`; a query that calls a command leaf is a compile error, since `queries` never imports `commands`. Each leaf package that has leaves also gets a compiler-owned `leaves_contract.go` (see [Leaves](#leaves)).
+
 ### Allowed imports
 
-`verify-conformance` and `report` judge every import by the architecture policy in `.goraph/architecture.yaml`. `generate` writes that file as a protected file: it extends the `goraph-native` profile, which holds the layers and their allowlists (`internal/arch/profiles/goraph-native.yaml`), and lists the domain of the IR, so the compiler holds no list of folders or imports. An optional `architecture:` section of `goraph.yaml` (`capability_bindings`, `exclude`, and `layers.<name>.delegate_to` for the layers without an owner) is merged into that file by `generate`: it only adds, it cannot loosen a generated layer, and any other key is a configuration error (exit 2) naming the key and line. Anything not on a layer's list fails. That is the difference from Lean Go's denylist tables.
+`verify-conformance` and `report` judge every import by the architecture policy in `.goraph/architecture.yaml`. `generate` writes that file as a protected file whenever the workspace has a domain, with or without features: it extends the `goraph-native` profile, which holds the layers and their allowlists (`internal/arch/profiles/goraph-native.yaml`), and lists the domains of the IR and the hand-written ones, so the compiler holds no list of folders or imports. An optional `architecture:` section of `goraph.yaml` is merged into that file by `generate`: `domains` lists hand-written domains that follow the native layout without a spec (a name that a feature already has, or that is not a domain name, is an error), and `capability_bindings`, `exclude`, and `layers.<name>.delegate_to` for the layers without an owner add to the profile. It only adds, it cannot loosen a generated layer, and any other key is a configuration error (exit 2) naming the key and line. Anything not on a layer's list fails. That is the difference from Lean Go's denylist tables.
 
 | Package | May import from the workspace | May import from outside |
 |---|---|---|
 | `domain` | `internal/shared` | `context`, `errors`, `time` |
 | `commands` | `domain`, `queries`, `internal/shared`, `internal/external/db` | `context` and the leaf stdlib allowlist |
 | `queries` | `domain`, `internal/shared`, `internal/external/db` | `context` and the leaf stdlib allowlist |
-| `operations` | `domain`, `commands`, `queries`, `internal/shared`, `internal/external/db` | `context`, `errors`, `fmt` |
-| `workflows` | `domain`, `operations`, `internal/shared`, `internal/external/db` | the standard library and third-party modules |
-| `adapters` | `domain`, `operations`, `workflows`, `internal/shared`, `internal/external/db` | the standard library and third-party modules |
+| `workflows` | `domain`, `commands`, `queries`, `internal/shared`, `internal/external/db` | the standard library and third-party modules |
+| `adapters` (and its sub-packages) | `domain`, `commands`, `queries`, `workflows`, `adapters`, `internal/shared`, `internal/external/db` | the standard library and third-party modules |
 | `internal/server` | every `adapters`, `internal/server`, `internal/external`, `internal/external/db` and `internal/shared` package | the standard library and third-party modules |
 | `internal/external` (but `internal/external/db`) | every `domain` (to implement its ports), `internal/external`, `internal/external/db`, `internal/shared` | the standard library and third-party modules |
 | `internal/external/db` (repository) | nothing | the standard library and third-party modules; database, transaction and embedded-file effects only |
 | `internal/shared` | `internal/shared` | the standard library and third-party modules; it has no capability, so any effect in it fails ARC-014 |
 
-`internal/server` wires operations and workflows through adapters; operations reach the database through a port that `internal/external` implements. Packages that `goraph init` excludes for Lean Go's own test (`cmd`, `pkg`, `public`, `internal/ui`, template domains) are not judged, and neither are imports of them ([ADR 0013](../adr/0013-architecture-policy.md#decided-goraph-init-workspaces)).
+`internal/server` wires commands, queries and workflows through adapters; commands reach the database through a port that `internal/external` implements. Packages that `architecture.exclude` names (the template's `cmd/**` and `pkg/**`) are not judged, and neither are imports of them ([ADR 0013](../adr/0013-architecture-policy.md), [ADR 0016](../adr/0016-goraph-template-and-go-tooling-checks.md)). `commands` and `queries` delegate to their own package in the policy: the effect check charges what a leaf does to the leaf, and not again to the actions and the contract that name it.
 
 The leaf stdlib allowlist is `errors`, `fmt`, `math`, `slices`, `maps`, `sort`, `strconv`, `strings`, `time`, `unicode`, and `unicode/utf8`. A leaf that imports `net/http`, `database/sql`, `os`, `reflect`, `unsafe`, or any module outside the workspace fails. Leaves that need data receive it as input, or receive a narrow read interface that `domain` declares (M1).
 
-The leaf checks reject `init` functions, package-level variables, and `//go:linkname` in leaf packages (ARC-021, CON-008). The architecture check rejects `go` statements (CON-002) and every other effect that a layer does not list (ARC-005, ARC-014), in every layer. A leaf is a function from input to output and nothing else.
+The architecture check rejects `go` statements (CON-002) and every other effect that a layer does not list (ARC-005, ARC-014), in every layer. A leaf is a function from input to output and nothing else. What the check cannot see, `init` functions, package-level variables and `//go:linkname` in leaf packages (ARC-021, CON-008), is the job of the golangci-lint plugin in `lint/` ([ADR 0016](../adr/0016-goraph-template-and-go-tooling-checks.md)), which skips generated files, so the compiler's actions and contracts are not judged by it.
 
 ## Leaves
 
@@ -268,23 +268,23 @@ func DeductBalance(in domain.DeductInput) (domain.LeaveBalance, error) {
 }
 ```
 
-Later runs of `generate` never rewrite or delete a leaf file. When the IR removes a leaf, the report lists the file as an orphan. When the IR changes a leaf signature, the compile of `operations/leaves_contract.go` fails, and `verify-implementation` reports the old and new signature:
+Later runs of `generate` never rewrite or delete a leaf file. When the IR removes a leaf, the report lists the file as an orphan. When the IR changes a leaf signature, the compile of the package's `leaves_contract.go` fails, and `verify-implementation` reports the old and new signature. The contract is a compiler-owned file in the leaf package, one per package that has leaves:
 
 ```go
 // Code generated by goraph. DO NOT EDIT.
 
-package operations
+package commands
 
 var (
-	_ func(domain.DeductInput) (domain.LeaveBalance, error) = commands.DeductBalance
+	_ func(domain.DeductInput) (domain.LeaveBalance, error) = DeductBalance
 )
 ```
 
-`verify-implementation` reads leaf files with `go/parser` only, so it reports on code that does not build. The Go build of `operations/leaves_contract.go` is the type-level check of every signature. It fails a leaf when:
+`verify-implementation` reads leaf files with `go/parser` only, so it reports on code that does not build. The Go build of `leaves_contract.go` is the type-level check of every signature. It fails a leaf when:
 
 - the function is missing or its signature differs from the IR,
 - the exact `TODO(goraph)` comment or the `goraph: unimplemented` panic is still present,
-- the package exports a name that no leaf in the IR declares.
+- the package exports a name that no leaf or operation in the IR declares: the actions that the compiler writes there are declared by their operations, and its files are in the plan, so they pass (ARC-020, ARC-022).
 
 Removing the marker is not proof of an implementation. Acceptance tests prove behavior.
 
@@ -292,12 +292,12 @@ A leaf that reads or writes the database says `repository: true` in `leaves.yaml
 
 ## Operations
 
-The compiler writes each operation as one function. For the approval spec above, the output is:
+The compiler writes each operation as one function, an action in the package of its kind: `commands/` for `kind: command`, `queries/` for `kind: query`. For the approval spec above, the output is `internal/hrm/commands/approve.go`:
 
 ```go
 // Code generated by goraph. DO NOT EDIT.
 
-package operations
+package commands
 
 // Approve implements hrm.leave.approve.
 func Approve(ctx context.Context, auth domain.Authorizer, in domain.ApproveInput) (domain.LeaveBalance, error) {
@@ -305,7 +305,7 @@ func Approve(ctx context.Context, auth domain.Authorizer, in domain.ApproveInput
 		return domain.LeaveBalance{}, err
 	}
 	if in.Balance.AvailableDays >= in.Request.RequestedDays {
-		deduct, err := commands.DeductBalance(domain.DeductInput{Balance: in.Balance, Days: in.Request.RequestedDays})
+		deduct, err := DeductBalance(domain.DeductInput{Balance: in.Balance, Days: in.Request.RequestedDays})
 		if err != nil {
 			return domain.LeaveBalance{}, fmt.Errorf("hrm.leave.approve: deduct: %w", err)
 		}
@@ -315,7 +315,7 @@ func Approve(ctx context.Context, auth domain.Authorizer, in domain.ApproveInput
 }
 ```
 
-The balance check, the authorization, and the error mapping are compiler-owned. An agent cannot leave out the balance check, because the agent never writes this file. `generate --check` fails when anybody edits it.
+The balance check, the authorization, and the error mapping are compiler-owned. An agent cannot leave out the balance check, because the agent never writes this file. `generate --check` fails when anybody edits it. A `call` step names a leaf of the same package, which the action calls as it is; a command may also call a query leaf, which the action reaches as `queries.<Leaf>(…)`.
 
 ## Workflows
 
@@ -354,15 +354,15 @@ M2 generates the persistence that implements `workflow.Entity` for pgstore: an i
 
 | Command | Does | Exit status 1 when |
 |---|---|---|
-| `goraph init <module> <dir>` | clone the Lean Go template, rename its module and app name, pin `goraph` as a Go tool, add `just graph` to `check` and CI, and write the empty workspace's `.goraph` files | the directory is not empty, the module path is invalid, or the template no longer has the files and anchors it edits |
+| `goraph init <module> <dir>` | clone the goraph-template, rename its module and app word, record the template in `goraph.yaml`, pin `goraph` as a Go tool, and write the empty workspace's `.goraph` files ([ADR 0016](../adr/0016-goraph-template-and-go-tooling-checks.md)) | the directory is not empty, the module path is invalid, or the template no longer has the files it edits |
 | `goraph validate` | parse, resolve, validate | any spec error |
 | `goraph generate` | write protected files (the architecture policy among them), missing leaves, manifest, lock | any spec error, or a protected path is not writable |
 | `goraph generate --check` | compare the plan with the disk, without writing | any protected file differs, is missing, or exists on disk without being in the plan |
 | `goraph verify-implementation` | leaf checks (GRF-002, GRF-003, ARC-020, ARC-022) | any required leaf diagnostic fails |
-| `goraph verify-conformance` | architecture check (ARC-002, CON-002, and the other `arch` rules), purity (ARC-021, CON-008), and acceptance checks (GRF-007) | any required diagnostic fails or is unknown |
+| `goraph verify-conformance` | architecture check (ARC-002, CON-002, and the other `arch` rules) and acceptance checks (GRF-007); leaf purity (ARC-021, CON-008) is the lint plugin's | any required diagnostic fails or is unknown |
 | `goraph report --format json\|markdown` | run all checks and print diagnostics | same as the checks |
 
-`generate --check` reads the disk, not `git`. A protected directory that holds a file outside the plan fails, even when the file is untracked. That closes the gap in Lean Go's `sqlc-verify`, which ignores untracked files.
+`generate --check` reads the disk, not `git`. A protected directory that holds a file outside the plan fails, even when the file is untracked. That closes the gap in Lean Go's `sqlc-verify`, which ignores untracked files. The leaf packages (`commands/`, `queries/`) are not protected directories, since they hold leaves beside compiler files: each compiler file there is compared, and ARC-022 reports a file that the plan does not name.
 
 ## Compiler repository
 
@@ -373,15 +373,17 @@ internal/ir/             IR types and canonical JSON
 internal/compile/        spec to IR: resolve, type-check, graph rules
 internal/expr/           CEL subset to Go expressions
 internal/gen/            IR to an in-memory file plan, go/format
-internal/workspace/      disk access, manifest, lock
-internal/verify/         generate --check, verify-implementation, verify-conformance
-internal/diag/           diagnostic model, fingerprints, report formats (shared with guard)
+internal/workspace/      disk access, manifest, lock, generate --check
+internal/verify/         verify-implementation, verify-conformance
+internal/arch/           architecture policy: layers, import and effect checks, profiles (goraph arch check)
+internal/diag/           diagnostic model, fingerprints, report formats
 internal/rules/          rule registry, one YAML file per rule
+lint/                    golangci-lint plugin, its own Go module: ARC-021, CON-008
 examples/hrm/            sample workspace, used as a golden test
 testdata/reject/<case>/  overlays that make examples/hrm non-conformant
 ```
 
-The compiler repository is separate from the workspaces it generates, as proposal 07 requires. `examples/hrm` is a test fixture with its own `go.mod`. It is not a product.
+The compiler repository is separate from the workspaces it generates, as proposal 07 requires. `examples/hrm` is a test fixture with its own `go.mod`. It is not a product. `lint/` is a separate module too, so that a workspace's custom golangci-lint build takes the plugin without the compiler.
 
 ## Quality gates
 

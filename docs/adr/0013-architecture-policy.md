@@ -1,6 +1,6 @@
 # ADR 0013: Architecture is declarative policy over package identities; Lean Go and goraph-native are separate profiles
 
-- Status: Accepted (2026-12-01; the `goraph init` question was decided by the owner, see the last section)
+- Status: Accepted (2026-12-01; the `goraph init` question was decided by the owner, see the last section). The Lean Go template and its `init` exclude list are superseded by [ADR 0016](0016-goraph-template-and-go-tooling-checks.md): `goraph-template` is native to the layout and lists its hand-written domains in `architecture.domains`
 - Date: 2026-12-01
 
 ## Context
@@ -15,7 +15,7 @@ Proposal v3 §5 and §6 ask for layers declared in policy, matched to packages, 
 - `{domain}` in a pattern binds the domain name; `self.<layer>` means the same domain, `any.<layer>` any domain subject to the `domains` edges (ARC-003).
 - Profiles are built-in policies:
   - `lean-go`: Lean Go's rules as its architecture test enforces them today (flat domains, `cmd` → `server`/`pkg`/`external`, only `server` imports domains, `paths` is a leaf, banned router and validator libraries, SDKs only under `internal/external`). This lets `goraph arch check` replace Lean Go's test without changing its meaning, and lets the profile be checked against that test on Lean Go itself.
-  - `goraph-native`: the layout of proposal v3 §5 (`domain`, `commands`, `queries`, `operations`, `workflows`, `adapters` under each domain), with the import edges of its diagram.
+  - `goraph-native`: the layout of proposal v3 §5 (`domain`, `commands`, `queries`, `workflows`, `adapters` under each domain), with the import edges of its diagram. [ADR 0015](0015-single-processing-layer.md) removed the former `operations` layer.
   - `domain-cqrs`: `goraph-native` without the compiler ownership fields, for hand-written code.
 - A repository extends at most one layout profile. Remapping a layer replaces its matcher.
 - Capability checks (proposal v3 §6) use `go/types` to resolve calls to functions, methods, and generic instantiations and match them to `capability_bindings`. Calls through an interface whose dynamic target is unknown produce UNKNOWN for the capability, not PASS. SSA is not used in the first version.

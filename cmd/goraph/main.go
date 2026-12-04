@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/tung-dnt/goraph/internal/arch"
 	"github.com/tung-dnt/goraph/internal/compile"
@@ -25,14 +26,13 @@ const usage = `usage: goraph [-C dir] <command>
 
 commands:
   init [--template url] [--ref ref] [--goraph-version v] <module> <dir>
-                                 clone the Lean Go template into dir as a new Goraph workspace
+                                 clone the goraph-template into dir as a new Goraph workspace
   validate                       parse, resolve, and validate specs
   generate                       write protected files (the architecture policy among them), missing leaves, manifest, and lock
   generate --check               compare the generation plan with disk, without writing
   verify-implementation          check leaf signatures, placeholders, and exported names
-  verify-conformance             check imports and effects by the architecture policy, leaf purity, and acceptance files
+  verify-conformance             check imports and effects by the architecture policy, and acceptance files
   report [--format markdown|json]  run every check and print all diagnostics
-  guard check [--tier commit|ci] [--format terminal|json]  run the guardrails (ci adds go test -race) on the Go module, changing nothing
   arch check [--profile name] [--format terminal|json]  classify packages into layers, judge imports and effects, changing nothing
 
 Every command except generate exits 1 when a required diagnostic is not PASS.
@@ -66,12 +66,12 @@ var (
 	})
 )
 
-// architecture judges the module by the policy that generate wrote from the IR: every import (ARC-002 and the other
-// policy rules) and every effect (CON-002, ARC-005, ARC-014). The findings join the report, deduplicated by fingerprint,
-// and so does the check's validator record. A workspace without features has no generated layout and no policy, just
-// as verify.Conformance has nothing to read there.
-func architecture(root string, p *ir.Program, _ *gen.Plan, report *diag.Report) error {
-	if len(p.Features) == 0 {
+// architecture judges the module by the policy that generate wrote: every import (ARC-002 and the other policy rules)
+// and every effect (CON-002, ARC-005, ARC-014). The findings join the report, deduplicated by fingerprint, and so does
+// the check's validator record. A workspace without a domain, from a feature or from architecture.domains, has no
+// layout and no policy: the plan has none, and there is nothing to judge.
+func architecture(root string, _ *ir.Program, plan *gen.Plan, report *diag.Report) error {
+	if !slices.ContainsFunc(plan.Files, func(f gen.File) bool { return f.Path == arch.File }) {
 		return nil
 	}
 	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(arch.File))); errors.Is(err, fs.ErrNotExist) {
@@ -103,9 +103,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 	cmd := fl.Arg(0)
 	if cmd == "init" {
 		return initWorkspace(fl.Args()[1:], stderr)
-	}
-	if cmd == "guard" {
-		return guardCmd(*dir, fl.Args()[1:], stdout, stderr)
 	}
 	if cmd == "arch" {
 		return archCmd(*dir, fl.Args()[1:], stdout, stderr)

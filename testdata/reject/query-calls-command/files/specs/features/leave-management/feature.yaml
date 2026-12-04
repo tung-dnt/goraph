@@ -1,0 +1,7 @@
+id: hrm.leave-management
+owner: hrm-team
+domain: hrm
+operations: [hrm.leave.approve, hrm.leave.peek]
+errors:
+  - {id: hrm.insufficient-balance, message: insufficient leave balance}
+acceptance: [acceptance/approve_test.go, acceptance/lifecycle_test.go]

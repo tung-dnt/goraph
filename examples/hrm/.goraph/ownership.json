@@ -27,24 +27,24 @@
 			"sha256": "ea19deec3e599628a33a73dc8884cf674d3be2e3a0b3cc4b25f601294d54e5cd"
 		},
 		{
+			"path": "internal/hrm/commands/approve.go",
+			"owner": "compiler",
+			"sha256": "1f237f02edb2efef7c02c00f74d618a1e5d783f2a93ba073170501dda25c5763"
+		},
+		{
 			"path": "internal/hrm/commands/deduct_balance.go",
 			"owner": "implementation",
 			"leaf": "hrm.leave.deduct-balance"
 		},
 		{
+			"path": "internal/hrm/commands/leaves_contract.go",
+			"owner": "compiler",
+			"sha256": "131f3f9cce53cc4dae502683df8746753f346e60bff4a511dea72e3023b4d918"
+		},
+		{
 			"path": "internal/hrm/domain/domain.go",
 			"owner": "compiler",
 			"sha256": "49551840efd350152daa8c4b469da1ea6b8750e7da9195ba289f867b0d44f08a"
-		},
-		{
-			"path": "internal/hrm/operations/approve.go",
-			"owner": "compiler",
-			"sha256": "4b19eba5560157fa9b614a8a4bf93a78a1cad01e2f02af3c8cb1a80e1736f64d"
-		},
-		{
-			"path": "internal/hrm/operations/leaves_contract.go",
-			"owner": "compiler",
-			"sha256": "42b98235642b55886daa9c90ed12c4c4c058c8d872bc13f6a7d0daf029c47e0d"
 		},
 		{
 			"path": "internal/hrm/workflows/lifecycle.go",

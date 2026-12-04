@@ -1,0 +1,1 @@
+validate query operation hrm.leave.peek cannot call command leaf hrm.leave.deduct-balance

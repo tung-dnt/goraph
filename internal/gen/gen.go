@@ -59,15 +59,16 @@ type Plan struct {
 	Files []File
 }
 
-// ProtectedDirs are the directories that hold only compiler-owned files. The .goraph directory itself is shared with
-// guard (guard.yaml, tools.lock, baseline.json), so only its subdirectories are protected; each compiler file in it is
-// still compared byte for byte.
+// ProtectedDirs are the directories that hold only compiler-owned files. Two kinds are left out, and every compiler
+// file in them is still compared byte for byte: the leaf packages, which hold the leaves beside the generated actions
+// (ARC-020 and ARC-022 judge the files the plan does not name), and the .goraph directory itself, so that only its
+// subdirectories are protected.
 func (p *Plan) ProtectedDirs() []string {
 	var dirs []string
 	for _, f := range p.Files {
 		if f.Owner == Compiler {
 			d := f.Path[:max(strings.LastIndexByte(f.Path, '/'), 0)]
-			if d == ".goraph" {
+			if d == ".goraph" || isLeafPackage(d) {
 				continue
 			}
 			if !slices.Contains(dirs, d) {
@@ -79,23 +80,24 @@ func (p *Plan) ProtectedDirs() []string {
 	return dirs
 }
 
+func isLeafPackage(dir string) bool {
+	last := dir[strings.LastIndexByte(dir, '/')+1:]
+	return last == ir.LeafCommand.Package() || last == ir.LeafQuery.Package()
+}
+
 // Generate builds the whole plan, formatting every Go file. policy is the architecture: section of goraph.yaml, or nil;
 // the caller has checked it (arch.Section.Check).
 func Generate(p *ir.Program, policy *arch.Section) (*Plan, error) {
 	g := &generator{p: p, plan: &Plan{}, section: policy}
-	steps := []func() error{g.meta} // an empty workspace, right after goraph init
-	if len(p.Features) > 0 {
-		for _, d := range p.Domains() {
-			g.dom = d
-			for _, step := range []func() error{g.domain, g.operations, g.contract, g.leaves, g.workflows} {
-				if err := step(); err != nil {
-					return nil, err
-				}
+	for _, d := range p.Domains() { // there is none in an empty workspace, right after goraph init
+		g.dom = d
+		for _, step := range []func() error{g.domain, g.operations, g.contracts, g.leaves, g.workflows} {
+			if err := step(); err != nil {
+				return nil, err
 			}
 		}
-		steps = []func() error{g.diagrams, g.policy, g.meta}
 	}
-	for _, step := range steps {
+	for _, step := range []func() error{g.diagrams, g.policy, g.meta} {
 		if err := step(); err != nil {
 			return nil, err
 		}
@@ -219,13 +221,6 @@ func (g *generator) domain() error {
 	return g.goFile(g.dir("domain")+"/domain.go", Compiler, "", b.String())
 }
 
-func leafPkg(k ir.LeafKind) string {
-	if k == ir.LeafQuery {
-		return "queries"
-	}
-	return "commands"
-}
-
 // LeafType is the Go type of a leaf, as a leaf package writes it.
 func LeafType(l ir.Leaf) string {
 	params := "domain." + l.Input.TypeName()
@@ -245,7 +240,7 @@ func (g *generator) leafImports(l ir.Leaf) []string {
 
 func (g *generator) leaves() error {
 	for _, l := range g.leafs() {
-		pkg := leafPkg(l.Kind)
+		pkg := l.Kind.Package()
 		params, imp := "in domain."+l.Input.TypeName(), fmt.Sprintf("import %q\n\n", g.pkgPath("domain"))
 		if l.Repository {
 			params = "ctx context.Context, q *db.Queries, " + params
@@ -260,19 +255,27 @@ func (g *generator) leaves() error {
 	return nil
 }
 
-func (g *generator) contract() error {
-	leaves := g.leafs()
-	if len(leaves) == 0 {
-		return nil
+// contracts writes, for each leaf package that has leaves, the file that breaks the Go build when a leaf drifts from
+// the signature the IR declares.
+func (g *generator) contracts() error {
+	for _, k := range []ir.LeafKind{ir.LeafCommand, ir.LeafQuery} {
+		imp := []string{g.pkgPath("domain")}
+		var b strings.Builder
+		for _, l := range g.leafs() {
+			if l.Kind == k {
+				imp = append(imp, g.leafImports(l)...)
+				fmt.Fprintf(&b, "\t_ %s = %s\n", LeafType(l), l.ID.FuncName())
+			}
+		}
+		if b.Len() == 0 {
+			continue
+		}
+		src := Header + "package " + k.Package() + "\n\n" + imports(imp...) + "// The leaf signatures the IR declares. A leaf that drifts breaks this file's build.\nvar (\n" + b.String() + ")\n"
+		if err := g.goFile(g.dir(k.Package())+"/leaves_contract.go", Compiler, "", src); err != nil {
+			return err
+		}
 	}
-	imp := []string{g.pkgPath("domain")}
-	var b strings.Builder
-	for _, l := range leaves {
-		imp = append(append(imp, g.pkgPath(leafPkg(l.Kind))), g.leafImports(l)...)
-		fmt.Fprintf(&b, "\t_ %s = %s.%s\n", LeafType(l), leafPkg(l.Kind), l.ID.FuncName())
-	}
-	src := Header + "package operations\n\n" + imports(imp...) + "// The leaf signatures the IR declares. A leaf that drifts breaks this file's build.\nvar (\n" + b.String() + ")\n"
-	return g.goFile(g.dir("operations")+"/leaves_contract.go", Compiler, "", src)
+	return nil
 }
 
 func (g *generator) operations() error {
@@ -284,6 +287,8 @@ func (g *generator) operations() error {
 	return nil
 }
 
+// operation writes one action, in the package of its kind, beside the leaves it calls: a command calls the leaves of
+// its own package, and those of queries through the queries package; a query calls only its own (compile checks it).
 func (g *generator) operation(op ir.Operation) error {
 	steps := map[ir.StepID]ir.Step{}
 	for _, s := range op.Steps {
@@ -315,8 +320,11 @@ func (g *generator) operation(op ir.Operation) error {
 			return emit(s.OnFalse, scope, indent)
 		case ir.Call:
 			leaf, _ := g.p.Leaf(s.Leaf)
-			pkg := leafPkg(leaf.Kind)
-			imp = append(imp, g.pkgPath(pkg), "fmt")
+			imp = append(imp, "fmt")
+			qual := "" // a leaf of the action's own package is called as it is
+			if pkg := leaf.Kind.Package(); pkg != op.Kind.Package() {
+				imp, qual = append(imp, g.pkgPath(pkg)), pkg+"."
+			}
 			lead := "" // the arguments before the input
 			if leaf.Repository {
 				repo, lead = true, "ctx, q, "
@@ -330,7 +338,7 @@ func (g *generator) operation(op ir.Operation) error {
 				args = append(args, ir.Pascal(bnd.Field)+": "+x)
 			}
 			v := ir.Camel(string(s.ID))
-			w("%s, err := %s.%s(%sdomain.%s{%s})", v, pkg, leaf.ID.FuncName(), lead, leaf.Input.TypeName(), strings.Join(args, ", "))
+			w("%s, err := %s%s(%sdomain.%s{%s})", v, qual, leaf.ID.FuncName(), lead, leaf.Input.TypeName(), strings.Join(args, ", "))
 			w("if err != nil {")
 			w("\treturn %s, fmt.Errorf(%s, err)", zero, strconv.Quote(string(op.ID)+": "+string(s.ID)+": %w"))
 			w("}")
@@ -362,10 +370,11 @@ func (g *generator) operation(op ir.Operation) error {
 		params += "q *db.Queries, "
 		imp = append(imp, g.p.Module+"/"+Repository)
 	}
-	src := Header + "package operations\n\n" + imports(imp...) +
+	pkg := op.Kind.Package()
+	src := Header + "package " + pkg + "\n\n" + imports(imp...) +
 		fmt.Sprintf("// %s implements %s.\nfunc %s(%sin domain.%s) (domain.%s, error) {\n%s}\n",
 			name, op.ID, name, params, op.Input.TypeName(), op.Output.TypeName(), body.String())
-	if err := g.goFile(g.dir("operations")+"/"+op.ID.FileName(), Compiler, "", src); err != nil {
+	if err := g.goFile(g.dir(pkg)+"/"+op.ID.FileName(), Compiler, "", src); err != nil {
 		return err
 	}
 	g.plan.Files[len(g.plan.Files)-1].Node = op.ID
@@ -502,11 +511,15 @@ func (g *generator) workflows() error {
 }
 
 // policy writes the architecture policy of the layout this package generates: the goraph-native profile, with the
-// domains of the IR and whatever the workspace adds under architecture: in goraph.yaml (arch.Section: it only adds, it
-// loosens nothing generated). goraph arch check, verify-conformance and report judge the module by it. It is
-// compiler-owned, so an edit that weakens it is drift (GRF-009).
+// domains of the IR, the hand-written ones the workspace lists, and whatever else it adds under architecture: in
+// goraph.yaml (arch.Section: it only adds, it loosens nothing generated). goraph arch check, verify-conformance and
+// report judge the module by it. It is compiler-owned, so an edit that weakens it is drift (GRF-009). A workspace
+// without a domain has no layout to judge and gets none.
 func (g *generator) policy() error {
-	domains := g.p.Domains()
+	domains := g.section.Merged(g.p.Domains())
+	if len(domains) == 0 {
+		return nil
+	}
 	var b strings.Builder
 	b.WriteString("# Code generated by goraph. DO NOT EDIT.\n#\n" +
 		"# The architecture of this workspace: the goraph-native layout, with the domains of the IR and the architecture:\n" +

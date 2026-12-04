@@ -2,12 +2,18 @@ id: pay.salary.approve
 kind: command
 input: pay.amount
 output: pay.amount
-entry: deduct
+entry: balance
 steps:
+  - id: balance
+    kind: call
+    leaf: pay.salary.balance-of
+    bind:
+      days: input.days
+    next: deduct
   - id: deduct
     kind: call
     leaf: pay.salary.deduct-balance
     bind:
-      days: input.days
+      days: balance.days
     next: done
   - {id: done, kind: return, value: deduct}

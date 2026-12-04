@@ -1,0 +1,9 @@
+leaves:
+  - id: hrm.leave.deduct-balance
+    kind: command
+    input: hrm.deduct-input
+    output: hrm.leave-balance
+  - id: hrm.balance.approve
+    kind: command
+    input: hrm.deduct-input
+    output: hrm.leave-balance

@@ -1,0 +1,14 @@
+id: hrm.leave.peek
+kind: query
+input: hrm.approve-input
+output: hrm.leave-balance
+entry: deduct
+steps:
+  - id: deduct
+    kind: call
+    leaf: hrm.leave.deduct-balance
+    bind:
+      balance: input.balance
+      days: input.request.requested_days
+    next: done
+  - {id: done, kind: return, value: deduct}

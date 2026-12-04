@@ -867,7 +867,7 @@ func TestProfileLayersSayWhatTheyMayDo(t *testing.T) {
 		if c := layer("commands"); c.Capabilities[ConcurrencySpawn] || !c.Capabilities["database.write"] {
 			t.Errorf("%s: commands may %v", name, c.Capabilities)
 		}
-		for layerName, to := range map[string][]string{"adapters": {"operations", "workflows"}, "operations": {"commands", "queries"}} {
+		for layerName, to := range map[string][]string{"adapters": {"commands", "queries", "workflows"}, "workflows": {"commands", "queries", "external"}} {
 			for _, want := range to {
 				if !slices.Contains(layer(layerName).DelegateTo, want) {
 					t.Errorf("%s: %s does not delegate to %s", name, layerName, want)
@@ -944,8 +944,8 @@ capability_bindings:
 	}
 }
 
-// The goraph-native and domain-cqrs profiles together: a command may write through a port of the domain, an operation
-// and an adapter call it without being charged, and a query or an adapter that writes itself fails.
+// The goraph-native and domain-cqrs profiles together: a command may write through a port of the domain, a workflow and
+// an adapter, in a sub-package too, call it without being charged, and a query or an adapter that writes itself fails.
 func TestNativeProfilesJudgeEffectsByLayer(t *testing.T) {
 	t.Parallel()
 	for _, profile := range []string{"goraph-native", "domain-cqrs"} {
@@ -970,7 +970,7 @@ import "` + testModule + `/internal/hrm/domain"
 
 func Balance(l domain.Ledger, id string) error { return l.Post(id) }
 `,
-				"internal/hrm/operations/o.go": `package operations
+				"internal/hrm/workflows/w.go": `package workflows
 
 import (
 	"` + testModule + `/internal/hrm/commands"
@@ -982,16 +982,31 @@ func Approve(l domain.Ledger, id string) error { return commands.Approve(l, id) 
 				"internal/hrm/adapters/a.go": `package adapters
 
 import (
+	"` + testModule + `/internal/hrm/commands"
 	"` + testModule + `/internal/hrm/domain"
-	"` + testModule + `/internal/hrm/operations"
 )
 
-func Handle(l domain.Ledger, id string) error { return operations.Approve(l, id) }
+func Handle(l domain.Ledger, id string) error { return commands.Approve(l, id) }
+
+func Direct(l domain.Ledger, id string) error { return l.Post(id) }
+`,
+				"internal/hrm/adapters/httpapi/h.go": `package httpapi
+
+import (
+	"` + testModule + `/internal/hrm/adapters"
+	"` + testModule + `/internal/hrm/commands"
+	"` + testModule + `/internal/hrm/domain"
+)
+
+func Handle(l domain.Ledger, id string) error {
+	_ = adapters.Handle
+	return commands.Approve(l, id)
+}
 
 func Direct(l domain.Ledger, id string) error { return l.Post(id) }
 `,
 			})
-			want := []string{"fail ARC-005 internal/hrm/adapters.Direct", "fail ARC-005 internal/hrm/queries.Balance"}
+			want := []string{"fail ARC-005 internal/hrm/adapters.Direct", "fail ARC-005 internal/hrm/adapters/httpapi.Direct", "fail ARC-005 internal/hrm/queries.Balance"}
 			if got := verdicts(check(t, dir, Options{})); !slices.Equal(got, want) {
 				t.Errorf("findings %q, want %q", got, want)
 			}

@@ -12,20 +12,20 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/tung-dnt/goraph/internal/arch"
 	"github.com/tung-dnt/goraph/internal/expr"
 	"github.com/tung-dnt/goraph/internal/ir"
 	"github.com/tung-dnt/goraph/internal/spec"
 )
 
 var (
-	idRe     = regexp.MustCompile(`^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$`)
-	stepRe   = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
-	fieldRe  = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
-	domainRe = regexp.MustCompile(`^[a-z][a-z0-9]*$`)
+	idRe    = regexp.MustCompile(`^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$`)
+	stepRe  = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+	fieldRe = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 )
 
-// Names the generated operation body declares; a step variable may not shadow them.
-var reserved = map[string]bool{"ctx": true, "auth": true, "in": true, "err": true, "q": true, "db": true, "domain": true, "commands": true, "queries": true, "fmt": true, "context": true}
+// Names the generated action body declares; a step variable may not shadow them.
+var reserved = map[string]bool{"ctx": true, "auth": true, "in": true, "err": true, "q": true, "db": true, "domain": true, "queries": true, "fmt": true, "context": true}
 
 // Compile builds the IR from ws. It returns every spec error it finds, sorted by position.
 func Compile(ws *spec.Workspace) (*ir.Program, error) {
@@ -103,13 +103,14 @@ func (c *compiler) declare(ws *spec.Workspace) {
 }
 
 // files rejects two IDs that generate one file, and so one function, in one package: generate would write only one.
+// The leaves and the operations of one kind share their package, so they share this namespace.
 func (c *compiler) files(ws *spec.Workspace) {
 	owner := map[string]string{}
 	claim := func(pos spec.Pos, pkg, id string) {
 		file := pkg + "/" + ir.ID(id).FileName()
 		key := ir.ID(id).Domain() + "/" + file
 		prev, ok := owner[key]
-		if file == "operations/leaves_contract.go" {
+		if file == "commands/leaves_contract.go" || file == "queries/leaves_contract.go" {
 			prev, ok = "the leaf contract", true
 		}
 		if ok {
@@ -119,14 +120,10 @@ func (c *compiler) files(ws *spec.Workspace) {
 		owner[key] = id
 	}
 	for _, l := range ws.Leaves {
-		pkg := "commands"
-		if l.Kind == string(ir.LeafQuery) {
-			pkg = "queries"
-		}
-		claim(l.Pos, pkg, l.ID)
+		claim(l.Pos, ir.LeafKind(l.Kind).Package(), l.ID)
 	}
 	for _, o := range ws.Operations {
-		claim(o.Pos, "operations", o.ID)
+		claim(o.Pos, ir.LeafKind(o.Kind).Package(), o.ID)
 	}
 	for _, w := range ws.Workflows {
 		claim(w.Pos, "workflows", w.ID)
@@ -222,11 +219,8 @@ func (c *compiler) leaves(ls []spec.Leaf) {
 func (c *compiler) features(ws *spec.Workspace) {
 	owner := map[string]string{}
 	for _, f := range ws.Features {
-		switch {
-		case !domainRe.MatchString(f.Domain):
-			c.errs.Add(f.Pos, "feature %s: domain %q must match %s", f.ID, f.Domain, domainRe)
-		case f.Domain == "server" || f.Domain == "external" || f.Domain == "shared":
-			c.errs.Add(f.Pos, "feature %s: domain %q is the package internal/%s of the workspace", f.ID, f.Domain, f.Domain)
+		if err := arch.CheckDomainName(f.Domain); err != nil {
+			c.errs.Add(f.Pos, "feature %s: %v", f.ID, err)
 		}
 		feat := ir.Feature{ID: ir.ID(f.ID), Owner: f.Owner, Domain: f.Domain}
 		for _, a := range f.Acceptance {
@@ -439,7 +433,7 @@ func (w *walker) call(s spec.Step, scope expr.Scope) {
 		return
 	}
 	if w.op.Kind == ir.LeafQuery && leaf.Kind == ir.LeafCommand {
-		w.c.errs.Add(s.At("leaf"), "query operation %s cannot call command leaf %s", w.op.ID, leaf.ID)
+		w.c.errs.Add(s.At("leaf"), "query operation %s cannot call command leaf %s: a query reads only, and the queries package never imports commands", w.op.ID, leaf.ID)
 	}
 	for _, e := range leaf.Errors {
 		if !slices.Contains(w.op.Errors, e) {

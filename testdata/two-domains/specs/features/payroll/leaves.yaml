@@ -1,2 +1,3 @@
 leaves:
   - {id: pay.salary.deduct-balance, kind: command, input: pay.amount, output: pay.amount}
+  - {id: pay.salary.balance-of, kind: query, input: pay.amount, output: pay.amount}

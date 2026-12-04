@@ -1,7 +1,7 @@
 // Package verify checks hand-written leaves and package boundaries against the IR.
 //
-// It reads syntax only, so it reports on code that does not build. The compiler-owned
-// operations/leaves_contract.go makes the Go build itself fail when a leaf signature drifts.
+// It reads syntax only, so it reports on code that does not build. The compiler-owned leaves_contract.go
+// of each leaf package makes the Go build itself fail when a leaf signature drifts.
 //
 // Every check reports diagnostics of the rule registry: one PASS per rule and graph node when nothing
 // fails, and one FAIL per piece of failing evidence. The order is unspecified; sort the report.
@@ -63,16 +63,12 @@ func pkgFiles(root, dir string) ([]source, error) {
 
 // dir is the package pkg of domain dom.
 func dir(dom, pkg string) string { return "internal/" + dom + "/" + pkg }
-func leafPkg(k ir.LeafKind) string {
-	return map[ir.LeafKind]string{ir.LeafCommand: "commands", ir.LeafQuery: "queries"}[k]
-}
 func leafPath(leaf ir.Leaf) string {
-	return dir(leaf.ID.Domain(), leafPkg(leaf.Kind)) + "/" + leaf.ID.FileName()
+	return dir(leaf.ID.Domain(), leaf.Kind.Package()) + "/" + leaf.ID.FileName()
 }
 
 // evidence is one piece of failing source.
 type evidence struct {
-	rule string // set only by impurities, whose findings belong to two rules
 	path string
 	line int
 	msg  string
@@ -130,7 +126,8 @@ func (v *verdicts) add(id string, status diag.Status, loc diag.Location, msg, fi
 }
 
 // Implementation checks every leaf: signature (GRF-003), placeholder markers (GRF-002), exported names
-// (ARC-020), and orphaned files (ARC-022).
+// (ARC-020), and orphaned files (ARC-022). The generated actions of the leaf packages are the compiler's, and
+// workspace.Check compares them (GRF-009); here their exports are declared, and their files are planned.
 func Implementation(root string, p *ir.Program, plan *gen.Plan) ([]diag.Diagnostic, error) {
 	if len(p.Features) == 0 {
 		return nil, nil
@@ -163,7 +160,7 @@ func implementation(v *verdicts, root string, p *ir.Program, plan *gen.Plan, dom
 	}
 	declared := map[string]bool{}
 	for _, leaf := range p.Leaves {
-		if leafPkg(leaf.Kind) != pkg || leaf.ID.Domain() != dom {
+		if leaf.Kind.Package() != pkg || leaf.ID.Domain() != dom {
 			continue
 		}
 		declared[leaf.ID.FuncName()] = true
@@ -178,12 +175,17 @@ func implementation(v *verdicts, root string, p *ir.Program, plan *gen.Plan, dom
 		v.check("GRF-003", node, path, "signature matches the IR", signature(p.Module, s, leaf))
 		v.check("GRF-002", node, path, "no placeholder left", placeholders(s))
 	}
+	for _, op := range p.Operations {
+		if op.Kind.Package() == pkg && op.ID.Domain() == dom {
+			declared[op.ID.FuncName()] = true
+		}
+	}
 
 	var undeclared []evidence
 	for _, s := range files {
 		for name, pos := range exported(s.file) {
 			if !declared[name] {
-				undeclared = append(undeclared, ev(s, pos, "exports "+name+", which no "+strings.TrimSuffix(pkg, "s")+" leaf in the IR declares"))
+				undeclared = append(undeclared, ev(s, pos, "exports "+name+", which no "+strings.TrimSuffix(pkg, "s")+" leaf or operation in the IR declares"))
 			}
 		}
 	}
@@ -193,7 +195,7 @@ func implementation(v *verdicts, root string, p *ir.Program, plan *gen.Plan, dom
 	var orphans []evidence
 	for _, s := range files {
 		if !slices.ContainsFunc(plan.Files, func(f gen.File) bool { return f.Path == s.path }) {
-			orphans = append(orphans, evidence{path: s.path, msg: "no leaf in the IR owns this file"})
+			orphans = append(orphans, evidence{path: s.path, msg: "no leaf or operation in the IR owns this file"})
 		}
 	}
 	v.check("ARC-022", "", pkgDir, "every file belongs to a leaf", orphans)
@@ -321,14 +323,9 @@ func sortEvidence(es []evidence) {
 	})
 }
 
-// purity lists the rules a leaf package's files are checked against, with what a PASS of each says.
-var purity = []struct{ rule, ok string }{
-	{"ARC-021", "no init function or //go:linkname"},
-	{"CON-008", "declares no package-level variable"},
-}
-
-// Conformance checks leaf purity (ARC-021, CON-008) and acceptance files (GRF-007). Imports (ARC-002) and
-// goroutines (CON-002) are judged by internal/arch, from the workspace's architecture policy, not here.
+// Conformance checks acceptance files (GRF-007). Imports (ARC-002) and goroutines (CON-002) are judged by
+// internal/arch, from the workspace's architecture policy, and the purity of leaf packages (ARC-021, CON-008) by the
+// golangci-lint plugin in lint/, not here.
 func Conformance(root string, p *ir.Program) ([]diag.Diagnostic, error) {
 	if len(p.Features) == 0 {
 		return nil, nil
@@ -338,33 +335,6 @@ func Conformance(root string, p *ir.Program) ([]diag.Diagnostic, error) {
 		return nil, err
 	}
 	v := &verdicts{reg: reg}
-	leafOf := map[string]ir.ID{}
-	for _, leaf := range p.Leaves {
-		leafOf[leafPath(leaf)] = leaf.ID
-	}
-	pure := map[string][]evidence{}
-	at := map[string]string{} // node -> where its PASS points: the leaf file, or the package directory
-	for _, dom := range p.Domains() {
-		for _, pkg := range []string{"commands", "queries"} {
-			files, err := pkgFiles(root, dir(dom, pkg))
-			if err != nil {
-				return nil, err
-			}
-			for _, s := range files {
-				node, file := dir(dom, pkg), dir(dom, pkg)
-				if id, ok := leafOf[s.path]; ok {
-					node, file = string(id), s.path
-				}
-				pure[node] = append(pure[node], impurities(s)...)
-				at[node] = file
-			}
-		}
-	}
-	for node, es := range pure { // a missing leaf was not read, so purity has no verdict for it: GRF-002 and GRF-003 fail it
-		for _, r := range purity {
-			v.check(r.rule, node, at[node], r.ok, slices.DeleteFunc(slices.Clone(es), func(e evidence) bool { return e.rule != r.rule }))
-		}
-	}
 	for _, f := range p.Features {
 		var missing []evidence
 		for _, a := range f.Acceptance {
@@ -379,34 +349,4 @@ func Conformance(root string, p *ir.Program) ([]diag.Diagnostic, error) {
 		v.check("GRF-007", string(f.ID), file, "acceptance files exist", missing)
 	}
 	return v.out, nil
-}
-
-// impurities finds init functions and linkname directives (ARC-021), and package-level variables (CON-008).
-func impurities(s source) []evidence {
-	var out []evidence
-	add := func(rule string, p token.Pos, msg string) {
-		e := ev(s, p, msg)
-		e.rule = rule
-		out = append(out, e)
-	}
-	for _, d := range s.file.Decls {
-		switch d := d.(type) {
-		case *ast.FuncDecl:
-			if d.Recv == nil && d.Name.Name == "init" {
-				add("ARC-021", d.Pos(), "declares an init function")
-			}
-		case *ast.GenDecl:
-			if d.Tok == token.VAR {
-				add("CON-008", d.Pos(), "declares package-level variables")
-			}
-		}
-	}
-	for _, cg := range s.file.Comments {
-		for _, c := range cg.List {
-			if strings.HasPrefix(c.Text, "//go:linkname") {
-				add("ARC-021", c.Pos(), "uses //go:linkname")
-			}
-		}
-	}
-	return out
 }

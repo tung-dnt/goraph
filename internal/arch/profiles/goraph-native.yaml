@@ -1,7 +1,9 @@
 # goraph-native: the layout of proposal v3 section 5, with the import edges of its diagram, for what the compiler
-# generates. goraph generate writes .goraph/architecture.yaml, which extends this profile with the domains of the IR,
-# and verify-conformance and report judge the workspace by it: the import allowlists of domain, operations, commands
-# and queries live here, and nowhere in the compiler. Commands may import queries, as the diagram says.
+# generates. goraph generate writes .goraph/architecture.yaml, which extends this profile with the domains of the IR
+# and the hand-written ones of goraph.yaml, and verify-conformance and report judge the workspace by it: the import
+# allowlists of domain, commands, queries, workflows and adapters live here, and nowhere in the compiler. Commands and
+# queries are one processing layer (ADR 0015): the compiler writes the action of each operation into the package of
+# its kind, beside the leaves. Commands may import queries, as the diagram says, and queries never import commands.
 #
 # A repository extends this profile and lists its domains, each with the domains it may import:
 #
@@ -17,7 +19,7 @@
 # reference of a symbol that capability_bindings binds. A capability a layer does not list is denied, and the check
 # reports it as ARC-005 (database.write), CON-002 (concurrency.spawn) or ARC-014 (the rest), whether the layer's code
 # has the effect itself or through a function it calls. delegate_to lists the layers whose effects stop at the call,
-# which is how adapters call an operation that writes (the diagram's edges, and the infrastructure that ports
+# which is how adapters call a command that writes (the diagram's edges, and the infrastructure that ports
 # reach). The standard library's symbols are bound for every profile (bindings/stdlib.yaml); a repository binds the
 # symbols of its database and SDKs under capability_bindings, for example
 #
@@ -34,7 +36,9 @@ layers:
     capabilities: {}
     delegate_to: []
     owner: compiler
-  # Commands and queries are the leaves people write: a small standard library, and the domain.
+  # Commands and queries are one layer of leaves people write and actions the compiler writes: a small standard
+  # library, and the domain. Each delegates to its own package too: the actions and the leaf contract call and name the
+  # leaves, so what a leaf does is charged to the leaf, and not again to every function that refers to it.
   commands:
     match: ["internal/{domain}/commands"]
     allow_imports: [stdlib:context, stdlib:errors, stdlib:fmt, stdlib:maps, stdlib:math, stdlib:slices, stdlib:sort,
@@ -43,7 +47,7 @@ layers:
     # Commands mutate: they write, publish and cache, and read what they change. They never start a goroutine.
     capabilities: {database.read: allow, database.write: allow, cache.read: allow, cache.write: allow,
                    event.publish: allow, concurrency.spawn: deny}
-    delegate_to: [queries]
+    delegate_to: [commands, queries]
     owner: implementation
   queries:
     match: ["internal/{domain}/queries"]
@@ -52,30 +56,24 @@ layers:
                     any.shared, any.repository]
     # Queries read, and cannot mutate or start a goroutine (ARC-005, CON-002).
     capabilities: {database.read: allow, cache.read: allow, database.write: deny, concurrency.spawn: deny}
-    delegate_to: []
+    delegate_to: [queries]
     owner: implementation
-  operations:
-    match: ["internal/{domain}/operations"]
-    allow_imports: [stdlib:context, stdlib:errors, stdlib:fmt, self.domain, self.commands, self.queries, any.shared,
-                    any.repository]
-    # An operation runs commands and queries, and sets the transaction around them. A call through a port of the domain
-    # reaches infrastructure, which is not its effect either.
-    capabilities: {transaction.manage: allow, telemetry.emit: allow, concurrency.spawn: deny}
-    delegate_to: [commands, queries, external]
-    owner: compiler
   workflows:
     match: ["internal/{domain}/workflows"]
-    allow_imports: [stdlib, thirdparty, self.domain, self.operations, any.shared, any.repository]
-    # A workflow moves its own state, and runs operations.
+    allow_imports: [stdlib, thirdparty, self.domain, self.commands, self.queries, any.shared, any.repository]
+    # A workflow moves its own state, and runs commands and queries, and sets the transaction around them. A call
+    # through a port of the domain reaches infrastructure, which is not its effect either.
     capabilities: {state.transition: allow, transaction.manage: allow, telemetry.emit: allow, concurrency.spawn: deny}
-    delegate_to: [operations, external]
+    delegate_to: [commands, queries, external]
     owner: compiler
   adapters:
-    match: ["internal/{domain}/adapters"]
-    allow_imports: [stdlib, thirdparty, self.domain, self.operations, self.workflows, any.shared, any.repository]
-    # A transport takes requests and calls operations and workflows, which may write: the adapter does not.
+    match: ["internal/{domain}/adapters/**"]
+    allow_imports: [stdlib, thirdparty, self.domain, self.commands, self.queries, self.workflows, self.adapters,
+                    any.shared, any.repository]
+    # A transport, with its sub-packages, takes requests and calls commands, queries and workflows, which may write:
+    # the adapter does not.
     capabilities: {network.inbound: allow, telemetry.emit: allow, database.write: deny, concurrency.spawn: deny}
-    delegate_to: [operations, workflows]
+    delegate_to: [commands, queries, workflows]
     owner: compiler
   server:
     match: [internal/server/**]

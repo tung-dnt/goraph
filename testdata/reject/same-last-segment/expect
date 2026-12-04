@@ -1,1 +1,1 @@
-validate hrm.payroll.approve generates operations/approve.go, as hrm.leave.approve does
+validate hrm.payroll.approve generates commands/approve.go, as hrm.leave.approve does
